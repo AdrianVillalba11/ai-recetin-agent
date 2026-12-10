@@ -1,0 +1,6 @@
+# Todo se excluye y solo entra lo necesario: así ningún secreto llega a la imagen.
+*
+!app
+!pyproject.toml
+!uv.lock
+**/__pycache__

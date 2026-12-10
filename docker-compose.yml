@@ -1,0 +1,15 @@
+name: receta-a-mercado
+
+services:
+  app:
+    build: .
+    # Los secretos llegan como variables de entorno; no se copian a la imagen.
+    env_file: .env
+    # Publicado solo en este equipo: la versión 1 es de un único usuario.
+    ports:
+      - "127.0.0.1:8000:8000"
+    # Sesión de Rappi y trazas sobreviven a reinicios.
+    volumes:
+      - ./tokens:/srv/tokens
+      - ./out:/srv/out
+    restart: unless-stopped

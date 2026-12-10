@@ -2,7 +2,7 @@
 
 Convierte una receta en un carrito de supermercado en Rappi usando su servidor MCP. El modelo interpreta y valida; el pago lo controla el código.
 
-> **Estado:** en diseño. Aún no hay código ejecutable.
+> **Estado:** en construcción. Está lista la base (contratos, Docker, CI) y probado el login con Rappi. El flujo de recetas aún no está implementado.
 
 ## El problema
 Comprar los ingredientes de una receta obliga a buscar uno por uno, calcular paquetes y comparar tiendas.
@@ -72,5 +72,29 @@ receta-a-mercado/
 - [Spec maestra](docs/specs.md)
 - [Plan de implementación](docs/plan.md)
 
+## Cómo ejecutarlo
+Requisitos: Docker Desktop. Para la prueba de login, además, [uv](https://docs.astral.sh/uv/).
+
+```powershell
+Copy-Item .env.example .env   # y completar ANTHROPIC_API_KEY
+docker compose up --build
+```
+El estado del servicio queda en http://localhost:8000/health.
+
+Prueba de login con Rappi (abre el navegador y solo consulta la cuenta):
+```powershell
+uv run scripts/rappi_login_check.py
+```
+
+## Pruebas
+Se ejecutan en un contenedor Linux, igual que en CI:
+```powershell
+docker run --rm -v "${PWD}:/src" -w /src -e UV_PROJECT_ENVIRONMENT=/tmp/venv ghcr.io/astral-sh/uv:python3.13-bookworm-slim sh -c "uv sync --frozen && uv run ruff check . && uv run mypy && uv run pytest"
+```
+
+## Convenciones de código
+- Cada bloque lleva un comentario que explica qué hace y por qué.
+- Los módulos dependen de `app/domain`, no unos de otros.
+
 ## Pendiente de completar
-Requisitos, configuración, ejecución con Docker, pruebas, evals, limitaciones y decisiones técnicas.
+Evals, limitaciones y decisiones técnicas.

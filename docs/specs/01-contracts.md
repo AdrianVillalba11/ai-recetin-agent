@@ -16,6 +16,13 @@ Dinero en enteros COP. Cantidades en unidad base: `g`, `ml` o `unit`.
 | `StorePlan` | `store`, `matches`, `missing`, `estimated_subtotal` |
 | `Receipt` | `store_id`, `store_type`, `lines`, `subtotal`, `delivery`, `service_fee`, `tip`, `discount`, `total`, `eta_minutes`, `address_id`, `payment_label` |
 | `Approval` | `receipt_hash`, `created_at`, `expires_at`, `used` |
+| `Clarification` | `question` |
+| `StoreMatches` | `store`, `matches` (entrada del optimizador) |
+| `CartLine`, `ReceiptLine` | líneas del carrito y del recibo |
+| `Address`, `ActiveOrder`, `OrderResult` | datos que devuelve Rappi |
+| `TextPart`, `ImagePart` | entrada al modelo de lenguaje |
+
+También hay un puerto `Tracer` para las trazas. `ScriptedLLM` vive en la base (`app/llm/scripted.py`) porque lo usan los specs 03 y 04. El código de `app/domain/` es la referencia exacta de las firmas.
 
 ## Puertos (`app/domain/ports.py`)
 
@@ -23,14 +30,21 @@ Dinero en enteros COP. Cantidades en unidad base: `g`, `ml` o `unit`.
 class RappiGateway(Protocol):
     async def active_address(self) -> Address: ...
     async def preferences(self) -> dict[str, list[str]]: ...
-    async def search_market(self, query: str, address: Address, store_id: int | None = None) -> list[StoreResult]: ...
-    async def create_cart(self, store: StoreResult, lines: list[CartLine], address_id: int) -> None: ...
+    async def search_market(
+        self, query: str, address: Address, store_id: int | None = None
+    ) -> list[StoreResult]: ...
+    async def create_cart(
+        self, store: StoreResult, lines: list[CartLine], address_id: int
+    ) -> None: ...
     async def view_cart(self, store_type: str) -> Receipt: ...
     async def active_orders(self) -> list[ActiveOrder]: ...
     async def place_order(self, store_type: str) -> OrderResult: ...
 
+
 class LLMClient(Protocol):
-    async def structured(self, system: str, content: list[Part], schema: type[BaseModel]) -> BaseModel: ...
+    async def structured(
+        self, system: str, content: list[Part], schema: type[BaseModel]
+    ) -> BaseModel: ...
 ```
 
 ## Errores (`app/domain/errors.py`)
