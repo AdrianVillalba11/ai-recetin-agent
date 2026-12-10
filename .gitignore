@@ -1,0 +1,18 @@
+# Secretos y datos locales
+.env
+tokens/
+out/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.mutmut-cache
+
+# Documento del enunciado
+*.pdf

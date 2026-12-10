@@ -1,0 +1,29 @@
+# 06. Control de pago
+
+Carpeta: `app/checkout/`. Es el único módulo que puede llamar a `place_order`.
+
+## Flujo
+1. `receipt_hash` = hash de tienda, líneas (id, unidades, precio), total, dirección y método de pago.
+2. `approve(hash)` crea una aprobación de un solo uso que vence en 5 minutos.
+3. `pay(approval)`:
+   1. Toma un candado por sesión.
+   2. Verifica que la aprobación exista, no esté usada ni vencida.
+   3. Vuelve a consultar `view_cart` y compara el hash.
+   4. Consulta pedidos activos (R5).
+   5. Marca la aprobación como usada **antes** de llamar.
+   6. Si `DEMO_MODE`, devuelve un resultado simulado y no llama.
+   7. Llama a `place_order` una vez.
+4. Si el resultado es desconocido (timeout), no reintenta: consulta pedidos activos e informa.
+
+## Errores de pago
+
+| Código | Salida para el usuario |
+|---|---|
+| `user_has_debt` | Monto pendiente y enlace de pago de deuda |
+| `payment_method_not_chargeable` | Elegir otro método o enlace manual |
+| `payment_method_unconfirmed` | Seleccionar método de nuevo o enlace manual |
+| `payment_method_challenge_required` | Enlace manual |
+
+## Aceptación
+- A8, A9, A10 y A13.
+- Cada verificación tiene una prueba que falla si se elimina (mutation testing).
