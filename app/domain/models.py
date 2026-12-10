@@ -52,6 +52,7 @@ class Recipe(Model):
     servings: Annotated[int, Field(gt=0, le=100)]
     ingredients: Annotated[tuple[Ingredient, ...], Field(min_length=1, max_length=20)]
     budget: Money | None = None
+    servings_assumed: bool = False  # no se indicaron: la pantalla debe decirlo
 
 
 class Clarification(Model):

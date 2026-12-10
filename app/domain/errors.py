@@ -14,6 +14,10 @@ class RappiAuthRequired(AppError):
     """No hay sesión válida: el usuario debe iniciar sesión."""
 
 
+class PaymentOutcomeUnknown(RappiUnavailable):
+    """Se pidió el cobro y no se sabe si el pedido se hizo: no se debe repetir."""
+
+
 class PaymentError(AppError):
     """El pedido NO se hizo. `code` es el de Rappi y `url` la salida para el usuario."""
 
