@@ -15,6 +15,8 @@ Carpeta: `app/checkout/`. Es el único módulo que puede llamar a `place_order`.
    7. Llama a `place_order` una vez.
 4. Si el resultado es desconocido (timeout), no reintenta: consulta pedidos activos e informa.
 
+Además, tras enviar un pedido se bloquea un nuevo pago a la misma tienda durante 15 minutos, aunque Rappi aún no lo liste. Solo se levanta si Rappi dice claramente que no hubo pedido.
+
 ## Errores de pago
 
 | Código | Salida para el usuario |
