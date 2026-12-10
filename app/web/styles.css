@@ -1,0 +1,145 @@
+/* ── Colores: naranja de marca sobre fondo claro ─────────────────────────── */
+:root {
+  --brand: #ff441f;
+  --brand-dark: #d93614;
+  --ink: #2e2e2e;
+  --muted: #6f6f76;
+  --line: #ececef;
+  --bg: #f7f7f8;
+  --ok: #0f8a5f;
+  --warn-bg: #fff4e5;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* ── Encabezado y pasos ──────────────────────────────────────────────────── */
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 20px;
+  background: var(--brand);
+  color: #fff;
+}
+.brand { font-size: 20px; font-weight: 800; }
+.brand small { display: block; font-size: 12px; font-weight: 400; }
+.badge {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--brand-dark);
+  font-weight: 700;
+  font-size: 12px;
+}
+#steps {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 20px;
+  list-style: none;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  counter-reset: step;
+}
+#steps li { flex: 1; text-align: center; color: var(--muted); font-size: 13px; padding: 4px;
+  border-bottom: 3px solid var(--line); }
+#steps li.active { color: var(--brand); border-color: var(--brand); font-weight: 700; }
+
+/* ── Distribución: contenido y recibo lateral ───────────────────────────── */
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  max-width: 1040px;
+  margin: 16px auto;
+  padding: 0 16px;
+  align-items: start;
+}
+.column { display: grid; gap: 16px; }
+.card {
+  background: #fff;
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 8%);
+}
+aside { position: sticky; top: 16px; }
+h2 { margin: 0 0 8px; font-size: 18px; }
+.muted { color: var(--muted); font-size: 13px; }
+
+/* ── Controles ───────────────────────────────────────────────────────────── */
+textarea {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font: inherit;
+  resize: vertical;
+}
+.row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between;
+  align-items: center; margin-top: 10px; }
+.file { font-size: 13px; color: var(--muted); }
+button, .button {
+  display: inline-block;
+  padding: 11px 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+button:hover, .button:hover { background: var(--brand-dark); }
+button:disabled { opacity: .45; cursor: wait; }
+aside button { width: 100%; margin-top: 8px; }
+:focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
+
+/* ── Listas de ingredientes, tiendas y recibo ───────────────────────────── */
+ul { list-style: none; margin: 8px 0; padding: 0; }
+li.item { display: flex; gap: 10px; justify-content: space-between; padding: 9px 0;
+  border-bottom: 1px solid var(--line); }
+.store { display: block; border: 2px solid var(--line); border-radius: 14px; padding: 12px;
+  margin-bottom: 10px; cursor: pointer; }
+.store.selected { border-color: var(--brand); }
+.tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--warn-bg); }
+.missing { color: var(--brand-dark); font-size: 13px; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 4px; margin: 12px 0; }
+dd { margin: 0; text-align: right; }
+.total { font-size: 18px; font-weight: 800; }
+#warnings li, .notice { background: var(--warn-bg); border-radius: 10px; padding: 10px;
+  margin: 8px 0; font-size: 13px; }
+.success { color: var(--ok); font-weight: 700; }
+
+/* ── Avisos flotantes ────────────────────────────────────────────────────── */
+#progress, #error {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #fff;
+}
+#error { background: #a4161a; bottom: 70px; }
+#error a { color: #fff; }
+footer { text-align: center; padding: 20px; }
+
+/* ── Celular ─────────────────────────────────────────────────────────────── */
+@media (max-width: 760px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  aside { position: static; }
+}

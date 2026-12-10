@@ -1,20 +1,97 @@
-"""Punto de entrada web. Las rutas del flujo se agregan en la spec 07."""
+"""Punto de entrada: arma los módulos y publica la API y la pantalla."""
 
-from fastapi import FastAPI
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
 
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from app.api.routes import build_router, register_errors
+from app.checkout.guard import CheckoutGuard
 from app.config import Settings
+from app.domain.ports import LLMClient, RappiGateway
+from app.llm.claude import ClaudeLLM
+from app.matching.matcher import Matcher
+from app.observability.tracer import JsonlTracer, traced_calls
+from app.orchestrator.flow import Flow
+from app.rappi.gateway import McpRappiGateway
+from app.rappi.session import RappiSession
+from app.recipes.interpreter import RecipeInterpreter
+
+WEB_DIR = Path(__file__).parent / "web"
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    gateway: RappiGateway | None = None,
+    recipe_llm: LLMClient | None = None,
+    matching_llm: LLMClient | None = None,
+    tracer: JsonlTracer | None = None,
+) -> FastAPI:
+    """Las dependencias se pueden inyectar para probar sin red ni tokens."""
     settings = settings or Settings()
-    app = FastAPI(title="De receta a mercado")
+    tracer = tracer or JsonlTracer()
+    logging.basicConfig(level=logging.INFO)
+
+    # ── Rappi ───────────────────────────────────────────────────────────────
+    session = None
+    if gateway is None:
+        session = RappiSession()
+        gateway = McpRappiGateway(traced_calls(session.call_tool, tracer))
+
+    # ── Modelos: uno para la receta y otro para validar ─────────────────────
+    key = settings.anthropic_api_key.get_secret_value()
+    recipe_llm = recipe_llm or ClaudeLLM(key, settings.model_recipe, tracer)
+    matching_llm = matching_llm or ClaudeLLM(key, settings.model_matching, tracer)
+
+    # ── Una sola sesión: la versión 1 es de un único usuario ────────────────
+    flow = Flow(
+        gateway,
+        RecipeInterpreter(recipe_llm),
+        Matcher(matching_llm),
+        CheckoutGuard(gateway, settings.demo_mode),
+    )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        yield
+        if session:
+            await session.aclose()
+
+    app = FastAPI(title="De receta a mercado", lifespan=lifespan, docs_url=None, redoc_url=None)
+
+    # ── Protecciones para un servicio local ─────────────────────────────────
+    # Solo se atiende a "localhost" (evita DNS rebinding) y las peticiones que
+    # cambian algo deben traer una cabecera que otro sitio web no puede enviar.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+
+    @app.middleware("http")
+    async def protect(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        changes = request.method not in ("GET", "HEAD", "OPTIONS")
+        if changes and request.headers.get("x-requested-with") != "receta":
+            return JSONResponse({"error": "Petición no permitida."}, status_code=403)
+        response = await call_next(request)
+        response.headers.update(SECURITY_HEADERS)
+        return response
 
     # ── Estado del servicio (lo usa el chequeo de salud de Docker) ──────────
     @app.get("/health")
     async def health() -> dict[str, str | bool]:
         return {"status": "ok", "demo_mode": settings.demo_mode}
 
+    app.include_router(build_router(flow, tracer, session, settings.demo_mode))
+    register_errors(app)
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
     return app
-
-
-app = create_app()

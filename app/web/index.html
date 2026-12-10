@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>De receta a mercado</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Encabezado: identifica el prototipo y el modo de pago -->
+  <header>
+    <div class="brand">De receta a mercado <small>Prototipo no oficial sobre Rappi</small></div>
+    <span id="demo" class="badge" hidden>MODO DEMO · no se cobra</span>
+  </header>
+
+  <!-- Pasos del flujo -->
+  <ol id="steps">
+    <li data-step="1">Receta</li>
+    <li data-step="2">Ingredientes</li>
+    <li data-step="3">Tienda</li>
+    <li data-step="4">Pagar</li>
+  </ol>
+
+  <main>
+    <section class="column">
+      <div id="login" class="card notice" hidden>
+        Conecta tu cuenta de Rappi para buscar productos.
+        <a class="button" href="/auth/login">Iniciar sesión en Rappi</a>
+      </div>
+
+      <div class="card">
+        <h2>¿Qué quieres cocinar?</h2>
+        <textarea id="text" maxlength="4000" rows="3"
+          placeholder="Lasaña para 6 por menos de $90.000"></textarea>
+        <div class="row">
+          <label class="file">Foto (opcional)
+            <input id="photo" type="file" accept="image/jpeg,image/png">
+          </label>
+          <button id="read">Leer receta</button>
+        </div>
+        <p id="question" class="notice" hidden></p>
+      </div>
+
+      <div id="ingredients-card" class="card" hidden>
+        <h2 id="recipe-title"></h2>
+        <p id="servings" class="muted"></p>
+        <p class="muted">Marca lo que ya tienes en casa.</p>
+        <ul id="ingredients"></ul>
+        <button id="search">Buscar en el supermercado</button>
+      </div>
+
+      <div id="stores-card" class="card" hidden>
+        <h2>Elige la tienda</h2>
+        <div id="stores"></div>
+        <p class="muted">Al armar el carrito se reemplaza el que tengas en esa tienda.</p>
+        <button id="cart">Armar carrito</button>
+      </div>
+    </section>
+
+    <!-- Recibo: todo lo que se muestra viene de Rappi -->
+    <aside id="receipt-card" class="card" hidden>
+      <h2>Tu recibo</h2>
+      <p id="store" class="muted"></p>
+      <ul id="lines"></ul>
+      <dl id="totals"></dl>
+      <ul id="warnings"></ul>
+      <button id="approve">Aprobar este total</button>
+      <button id="pay" hidden>Pagar</button>
+      <p id="done" class="success" hidden></p>
+    </aside>
+  </main>
+
+  <!-- Avisos de progreso y de error -->
+  <div id="progress" role="status" hidden></div>
+  <div id="error" role="alert" hidden></div>
+  <footer id="cost" class="muted"></footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

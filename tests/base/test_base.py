@@ -44,5 +44,5 @@ async def test_guion_valida_contra_el_esquema() -> None:
 
 # ── Servicio ────────────────────────────────────────────────────────────────
 def test_health() -> None:
-    client = TestClient(create_app(make_settings()))
+    client = TestClient(create_app(make_settings()), base_url="http://localhost")
     assert client.get("/health").json() == {"status": "ok", "demo_mode": True}
