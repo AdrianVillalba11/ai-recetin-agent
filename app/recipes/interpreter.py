@@ -50,6 +50,8 @@ Reglas para una receta:
 - title: nombre corto del plato, en español.
 - servings: las porciones que indique el usuario o la receta; null si no se indican. Si es null,
   calcula las cantidades para 4 porciones.
+- budget: el tope de gasto que indique el usuario, en pesos colombianos y sin puntos (por ejemplo,
+  "menos de $90.000" es 90000); null si no lo dice.
 - ingredients: como máximo 20, sin repetir. Si hay más, une los equivalentes y deja los principales.
 - quantity y unit: convierte toda medida casera a "g", "ml" o "unit". Por ejemplo, 1 taza de harina
   son unos 125 g, 1 taza de leche 240 ml, 1 cucharada 15 ml, 1 libra 500 g, media libra 250 g.
@@ -79,6 +81,7 @@ class DraftRecipe(BaseModel):
     title: str | None
     servings: int | None
     ingredients: list[DraftIngredient]
+    budget: int | None = None
 
 
 class RecipeInterpreter:
@@ -163,6 +166,8 @@ def _to_domain(draft: DraftRecipe) -> Recipe | Clarification:
         servings=DEFAULT_SERVINGS if draft.servings is None else draft.servings,
         servings_assumed=draft.servings is None,
         ingredients=ingredients,
+        # Un tope de cero o negativo no es un presupuesto: se ignora.
+        budget=draft.budget if draft.budget and draft.budget > 0 else None,
     )
 
 
