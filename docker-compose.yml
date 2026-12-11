@@ -4,6 +4,9 @@ services:
   app:
     build: .
     # Los secretos llegan como variables de entorno; no se copian a la imagen.
+    # Sin privilegios extra dentro del contenedor.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     env_file: .env
     # Publicado solo en este equipo: la versión 1 es de un único usuario.
     ports:

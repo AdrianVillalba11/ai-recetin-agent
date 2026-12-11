@@ -26,6 +26,7 @@ from app.matching.packs import package_content, units_needed
 
 # ── Topes ───────────────────────────────────────────────────────────────────
 MAX_UNITS_WITHOUT_REVIEW = 10  # por encima, el usuario debe mirar la cantidad
+MAX_UNITS = 30  # nunca se piden más paquetes de un mismo producto
 _MAX_TEXT = 200  # recorta nombres y motivos desmedidos
 _MAX_QUERY = 100
 # Varios lotes pequeños en paralelo responden antes que uno grande.
@@ -42,6 +43,9 @@ Para cada candidato responde con su "key" y un veredicto:
 - "substitute": es otro producto que cumple la misma función en la receta sin cambiar el plato.
 - "reject": no corresponde. Por ejemplo, otro tipo de queso cuando se pide mozzarella, o
   macarrones o espagueti cuando se pide pasta para lasaña. Ante la duda, "reject".
+También es "reject" un producto de otra naturaleza que el pedido: de origen vegetal o de
+imitación en lugar de animal (salvo que el ingrediente lo diga), para mascotas, de uso no
+alimentario, o un plato listo para comer en lugar del ingrediente.
 
 En "reason" escribe un motivo corto en español solo si el veredicto es "substitute";
 en los demás casos déjalo vacío.
@@ -243,8 +247,9 @@ class Matcher:
         content = package_content(product.presentation, product.name)
         # Solo se divide cuando las unidades coinciden: nunca gramos con mililitros.
         known = content is not None and content[1] is ingredient.unit
-        units = units_needed(ingredient.quantity, content[0]) if content and known else 1
-        needs_review = not known or units > MAX_UNITS_WITHOUT_REVIEW
+        needed = units_needed(ingredient.quantity, content[0]) if content and known else 1
+        units = min(needed, MAX_UNITS)
+        needs_review = not known or needed > MAX_UNITS_WITHOUT_REVIEW
         if needs_review:
             reason = f"{reason.rstrip('.')}. {_REVIEW_NOTE}" if reason else _REVIEW_NOTE
         match = Match(

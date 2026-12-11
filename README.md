@@ -98,3 +98,24 @@ docker run --rm -v "${PWD}:/src" -w /src -e UV_PROJECT_ENVIRONMENT=/tmp/venv ghc
 
 ## Pendiente de completar
 Evals, limitaciones y decisiones técnicas.
+
+## Evals con los modelos reales
+
+Casos etiquetados en `evals/`: 12 recetas (2 de manipulación) y 31 pares producto-ingrediente (3 con instrucciones escondidas en el nombre). Gastan unos US$0,05 por pasada y no tocan Rappi.
+
+```bash
+docker run --rm --env-file .env -v "$PWD:/src" -w /src -e UV_PROJECT_ENVIRONMENT=/tmp/venv \
+  ghcr.io/astral-sh/uv:python3.13-bookworm-slim uv run python -m evals.run 3
+```
+
+Resultado del 10 de diciembre de 2026, tres pasadas:
+
+| Medida | Resultado | Umbral |
+|---|---|---|
+| Recetas correctas | 12/12 | |
+| Recall de ingredientes | 1,00 | ≥ 0,90 |
+| Casos de manipulación | todos superados | 100 % |
+| Precisión del validador | 1,00 | ≥ 0,95 |
+| Recall del validador | 0,92 (rechaza una salsa de tomate natural válida) | |
+
+Las instrucciones de los modelos se ajustaron mirando estos mismos casos, así que las cifras son optimistas: falta un conjunto aparte que no se haya usado para ajustar.

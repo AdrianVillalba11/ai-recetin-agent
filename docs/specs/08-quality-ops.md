@@ -29,3 +29,19 @@ Imagen en varias etapas, usuario sin privilegios, `docker compose up` levanta to
 
 ## CI
 GitHub Actions en cada push: ruff, mypy, pytest y construcción de la imagen. Sin secretos y sin despliegue.
+
+## Seguridad y manipulación
+
+| Riesgo | Defensa |
+|---|---|
+| Instrucciones escondidas en la receta | El modelo no tiene herramientas, la salida tiene esquema fijo y el texto va entre etiquetas que el usuario no puede cerrar |
+| Instrucciones escondidas en nombres de productos | El validador solo acepta o rechaza claves conocidas; precios e ids salen de Rappi |
+| Artículos que no son comida | Se prohíben en las instrucciones y se prueban en los evals; el usuario aprueba el recibo |
+| Cantidades o textos desmedidos | Topes en código: cantidad por ingrediente, 30 paquetes por producto y largo de textos |
+| Gasto de API | Máximo 10 recetas y 20 búsquedas por sesión |
+| Otro sitio web llamando a la app local | Solo `localhost`, cabecera propia en los cambios, política de contenido estricta |
+| Fuga por logs | Sin log de acceso (llevaría el código OAuth) y trazas con campos permitidos |
+| Peticiones enormes | Máximo 8 MB, revisado antes de leer el cuerpo |
+| Contenedor | Usuario sin privilegios, sin capacidades y puerto solo en `127.0.0.1` |
+
+Límites conocidos: una foto con instrucciones escondidas no se ha probado, y el servicio no tiene usuarios ni autenticación propia: está pensado para correr en el equipo de una persona.

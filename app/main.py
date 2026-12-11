@@ -23,8 +23,10 @@ from app.rappi.session import RappiSession
 from app.recipes.interpreter import RecipeInterpreter
 
 WEB_DIR = Path(__file__).parent / "web"
+MAX_BODY_BYTES = 8_000_000  # una foto de 5 MB en base64 y algo de margen
 SECURITY_HEADERS = {
-    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
+    "base-uri 'none'; form-action 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
 }
@@ -42,6 +44,7 @@ def create_app(
     settings = settings or Settings()
     tracer = tracer or JsonlTracer()
     logging.basicConfig(level=logging.INFO)
+    logging.getLogger("httpx2").setLevel(logging.WARNING)  # no registrar cada URL
 
     # ── Rappi ───────────────────────────────────────────────────────────────
     session = None
@@ -82,6 +85,12 @@ def create_app(
         changes = request.method not in ("GET", "HEAD", "OPTIONS")
         if changes and request.headers.get("x-requested-with") != "receta":
             return JSONResponse({"error": "Petición no permitida."}, status_code=403)
+        # Se rechaza por tamaño antes de leer el cuerpo.
+        length = request.headers.get("content-length", "0")
+        if "transfer-encoding" in request.headers or not length.isdigit():
+            return JSONResponse({"error": "Petición no permitida."}, status_code=411)
+        if int(length) > MAX_BODY_BYTES:
+            return JSONResponse({"error": "La petición es demasiado grande."}, status_code=413)
         response = await call_next(request)
         response.headers.update(SECURITY_HEADERS)
         return response

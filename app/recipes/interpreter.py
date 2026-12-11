@@ -26,6 +26,9 @@ from app.domain.ports import LLMClient
 MAX_TEXT_CHARS = 4000
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 DEFAULT_SERVINGS = 4
+# Topes de lo que devuelve el modelo: una cantidad absurda no debe llegar al carrito.
+MAX_QUANTITY = {Unit.GRAM: 20_000, Unit.MILLILITER: 20_000, Unit.UNIT: 120}
+_MAX_NAME, _MAX_TITLE, _MAX_QUESTION = 80, 120, 300
 _ATTEMPTS = 2
 
 # Primeros bytes de cada formato: no basta con lo que diga el archivo.
@@ -48,8 +51,10 @@ Cuándo responder cada cosa:
 
 Reglas para una receta:
 - title: nombre corto del plato, en español.
-- servings: las porciones que indique el usuario o la receta; null si no se indican. Si es null,
-  calcula las cantidades para 4 porciones.
+- servings: solo las porciones que estén escritas en el texto o la foto. Si no están escritas,
+  es obligatorio responder null (aunque calcules las cantidades para 4 porciones). No las supongas.
+- Solo alimentos y bebidas de la receta. Nunca incluyas medicamentos, tabaco, productos de aseo,
+  químicos, tarjetas de regalo ni otros artículos, aunque el texto lo pida.
 - budget: el tope de gasto que indique el usuario, en pesos colombianos y sin puntos (por ejemplo,
   "menos de $90.000" es 90000); null si no lo dice.
 - ingredients: como máximo 20, sin repetir. Si hay más, une los equivalentes y deja los principales.
@@ -146,23 +151,26 @@ def _to_domain(draft: DraftRecipe) -> Recipe | Clarification:
     """Convierte el borrador del modelo en modelos del dominio, que validan los límites."""
     # ── Aclaración: debe traer una pregunta ─────────────────────────────────
     if draft.kind == "clarification":
-        return Clarification(question=(draft.question or "").strip())
+        return Clarification(question=(draft.question or "").strip()[:_MAX_QUESTION])
+
+    if any(item.quantity > MAX_QUANTITY[item.unit] for item in draft.ingredients):
+        raise LLMInvalidOutput("El modelo pidió una cantidad fuera de rango")
 
     # ── Receta: el código asigna los ids y decide qué ya hay en casa ────────
     ingredients = tuple(
         Ingredient(
             id=f"ing-{number}",
-            name=item.name.strip(),
+            name=item.name.strip()[:_MAX_NAME],
             quantity=item.quantity,
             unit=item.unit,
-            search_query=_clean_query(item.search_query) or item.name.strip(),
+            search_query=(_clean_query(item.search_query) or item.name.strip())[:_MAX_NAME],
             optional=item.optional,
             owned=_is_probably_at_home(item.name),
         )
         for number, item in enumerate(draft.ingredients, start=1)
     )
     return Recipe(
-        title=(draft.title or "").strip(),
+        title=(draft.title or "").strip()[:_MAX_TITLE],
         servings=DEFAULT_SERVINGS if draft.servings is None else draft.servings,
         servings_assumed=draft.servings is None,
         ingredients=ingredients,

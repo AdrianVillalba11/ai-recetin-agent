@@ -34,6 +34,7 @@ from app.recipes.interpreter import RecipeInterpreter
 MAX_SEARCHES = 50  # por búsqueda de receta
 PARALLEL_SEARCHES = 5
 MAX_RECIPES = 10  # por sesión
+MAX_SEARCH_RUNS = 20  # búsquedas completas por sesión: acotan el gasto
 TOP_STORES_TO_COMPLETE = 2
 
 
@@ -65,6 +66,7 @@ class Flow:
         self._guard = guard
         self._lock = asyncio.Lock()
         self._recipes_used = 0
+        self._search_runs = 0
         self._searches = 0
         self._limit = asyncio.Semaphore(PARALLEL_SEARCHES)
 
@@ -138,6 +140,9 @@ class Flow:
             recipe = self._require_recipe()
             self._no_partial_order()
             self._drop_cart()
+            if self._search_runs >= MAX_SEARCH_RUNS:
+                raise FlowError("Se alcanzó el máximo de búsquedas de esta sesión.")
+            self._search_runs += 1
             self._searches = 0
             self._limit = asyncio.Semaphore(PARALLEL_SEARCHES)  # compartido por tiendas
             wanted = [i for i in recipe.ingredients if not i.owned]
