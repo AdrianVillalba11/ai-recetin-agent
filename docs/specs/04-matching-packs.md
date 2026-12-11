@@ -24,3 +24,7 @@ Carpeta: `app/matching/`.
 - Nunca compara `g` con `ml`: queda para revisión.
 
 La validación se envía en lotes simultáneos de 5 ingredientes. El modelo explica el motivo solo en los sustitutos.
+
+## Alternativas y fallas
+- Cada producto elegido lleva hasta 3 alternativas validadas de la misma tienda, en el mismo orden de preferencia.
+- Si falla un lote, los demás siguen y sus ingredientes se anotan como no revisados. Solo hay error si fallan todos.

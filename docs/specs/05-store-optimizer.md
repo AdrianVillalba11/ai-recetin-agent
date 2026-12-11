@@ -10,7 +10,7 @@ Carpeta: `app/optimizer/`. Funciones puras: recibe `Match` por tienda y devuelve
 5. Menor `store_id` (desempate estable).
 
 ## Reglas
-- Una sola tienda (R10). Los faltantes se listan, no se reparten.
+- Cada carrito es de una sola tienda (R10). La compra puede repartirse en dos (ver abajo); lo que no se consiga se lista como faltante.
 - Se entregan hasta 3 planes para que el usuario cambie de tienda.
 - Cargos de envío y servicio solo se conocen con el carrito: el subtotal se rotula "estimado".
 

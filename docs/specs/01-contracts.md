@@ -12,7 +12,7 @@ Dinero en enteros COP. Cantidades en unidad base: `g`, `ml` o `unit`.
 | `Recipe` | `title`, `servings`, `ingredients`, `budget` (opcional) |
 | `Product` | `product_id`, `name`, `price`, `presentation`, `sale_type`, `in_stock` |
 | `StoreResult` | `store_id`, `store_type`, `name`, `delivery_now`, `products` |
-| `Match` | `ingredient_id`, `product`, `units`, `kind` (`exact` o `substitute`), `reason` |
+| `Match` | `ingredient_id`, `product`, `units`, `kind` (`exact` o `substitute`), `reason`, `needs_review`, `alternatives` (otros `Match` ya validados) |
 | `StorePlan` | `store`, `matches`, `missing`, `estimated_subtotal` |
 | `Receipt` | `store_id`, `store_type`, `lines`, `subtotal`, `delivery`, `service_fee`, `tip`, `discount`, `total`, `eta_minutes`, `address_id`, `payment_label` |
 | `Approval` | `receipt_hash`, `created_at`, `expires_at`, `used` |
@@ -49,7 +49,7 @@ class LLMClient(Protocol):
 
 ## Errores (`app/domain/errors.py`)
 
-`RappiUnavailable`, `RappiAuthRequired`, `PaymentError(code, url)`, `LLMUnavailable`, `LLMInvalidOutput`, `ApprovalInvalid(reason)`.
+`RappiUnavailable` (con `RappiRateLimited` y `PaymentOutcomeUnknown`), `RappiAuthRequired`, `PaymentError(code, url)`, `LLMUnavailable`, `LLMInvalidOutput`, `ApprovalInvalid(reason)`.
 
 ## Aceptación
 - Los modelos rechazan cantidades o precios negativos y unidades desconocidas.

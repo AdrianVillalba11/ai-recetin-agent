@@ -13,7 +13,10 @@ Editar la lista o cambiar de tienda devuelve la sesión a `RECIPE_READY` o `SEAR
 |---|---|---|
 | GET | `/auth/login`, `/auth/callback` | Login con Rappi |
 | POST | `/api/recipe` | Interpreta texto o foto |
-| PUT | `/api/recipe/ingredients` | Editar y marcar "ya lo tengo" |
+| PUT | `/api/recipe/ingredients` | Cambiar porciones y cantidades, y marcar "ya lo tengo" |
+| POST | `/api/cancel` | Detiene la búsqueda en curso |
+| GET | `/api/address` | Dirección de entrega activa |
+| POST | `/api/reset` | Empieza de nuevo |
 | POST | `/api/search` | Busca, valida y ordena tiendas |
 | POST | `/api/cart` | Crea el carrito de la tienda elegida y devuelve el recibo |
 | POST | `/api/approve` | Aprueba el recibo |
@@ -32,7 +35,7 @@ Una sola página: receta, lista editable, productos por tienda, recibo y botón.
 Antes de crear el carrito, avisa que reemplaza el que haya en esa tienda.
 
 ## Topes
-Máximo 40 búsquedas por receta, 5 en paralelo, y 10 recetas por sesión.
+Máximo 50 búsquedas por receta, 5 en paralelo, y 10 recetas por sesión.
 
 ## Aceptación
 - A3 y A12.
@@ -46,3 +49,19 @@ Si ninguna opción alcanza, la pantalla dice cuánto costaría la más barata. S
 ## Empezar de nuevo
 
 `POST /api/reset` borra la receta, las opciones, el recibo y la aprobación. No reinicia los topes de la sesión ni vacía el carrito de Rappi. La foto elegida se puede quitar antes de leer la receta.
+
+## Mientras busca y después
+
+- El avance muestra cuántas consultas van, el tiempo transcurrido y un botón para cancelar.
+- Repetir una búsqueda en menos de 10 minutos usa lo guardado; el carrito siempre lee precios reales.
+- Si se cumple el plazo, se muestran los resultados parciales y se avisa.
+- Si falla un lote del validador, los demás siguen y se dice qué no se revisó.
+- Cada producto se puede cambiar por otros ya validados de la misma tienda (hasta 3).
+- Al terminar se muestra el tiempo, las consultas y el costo de esa búsqueda.
+- La dirección de entrega activa se muestra en el encabezado.
+- Un producto agotado se nombra, se marca en la lista y en el recibo, y se puede cambiar o quitar con un botón.
+- La app pide al navegador no guardar copias (`Cache-Control: no-store`).
+
+## Prueba de la pantalla
+
+`tests/ui` recorre el flujo en un navegador con Rappi y los modelos simulados.

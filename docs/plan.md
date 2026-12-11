@@ -20,4 +20,4 @@ Si 0a falla, se replantea la conexión antes de construir nada más.
 - Cada resultado se revisa antes de integrarlo.
 
 ## Si falta tiempo
-Se recorta en este orden: P2, foto, cupón, presupuesto, mutation testing. No se recortan control de pago, pruebas ni README.
+Se recorta en este orden: P2, foto, cupón, presupuesto, mutation testing. Al final solo quedaron fuera P2 y el cupón. No se recortan control de pago, pruebas ni README.

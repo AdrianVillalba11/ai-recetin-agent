@@ -28,8 +28,8 @@ No es RAG (no hay corpus) ni un chatbot (actúa sobre un sistema externo).
 | Prioridad | Incluye |
 |---|---|
 | **P0** | Receta en texto, lista editable, búsqueda, validación, paquetes, una o dos tiendas, carrito, recibo, aprobación, modo demo, trazas, Docker, pruebas |
-| **P1** | Receta por foto, presupuesto máximo, cupón, preferencias y alergias |
-| **P2** | Propina, seguimiento del pedido |
+| **P1** | Receta por foto, presupuesto máximo, preferencias y alergias |
+| **Trabajo futuro** | Cupón, enlace para agregar tarjeta, propina, seguimiento del pedido |
 | **Fuera** | Más de dos tiendas, pago dividido, programar pedidos, crear direcciones, cambiar país, restaurantes, despliegue en la nube |
 
 Mercado probado: Colombia, moneda COP.
@@ -48,7 +48,7 @@ Mercado probado: Colombia, moneda COP.
 | R8 | Un producto que no corresponde al ingrediente no entra al carrito. Si no hay uno válido, queda como faltante. |
 | R9 | Todo sustituto se muestra marcado y el usuario puede quitarlo. |
 | R10 | Un carrito es de una sola tienda; una compra repartida usa dos carritos, y cada uno se aprueba y se paga aparte. |
-| R11 | Nunca se piden datos de tarjeta; solo se entrega el enlace de `get_add_card_link`. |
+| R11 | Nunca se piden datos de tarjeta; se paga con el método ya guardado en la cuenta. |
 | R12 | Con alergias declaradas se advierte que no se pueden garantizar y se pide revisar la etiqueta. |
 | R13 | Si el total supera el presupuesto, se avisa con la diferencia. Del carrito no se quita nada sin permiso; al proponer opciones se pueden dejar fuera opcionales, y se dice cuáles. |
 

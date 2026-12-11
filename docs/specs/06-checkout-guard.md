@@ -17,6 +17,9 @@ Carpeta: `app/checkout/`. Es el único módulo que puede llamar a `place_order`.
 
 Además, tras enviar un pedido se bloquea un nuevo pago a la misma tienda durante 15 minutos, aunque Rappi aún no lo liste. Solo se levanta si Rappi dice claramente que no hubo pedido.
 
+## Recibos que no se pueden pagar
+Un recibo sin líneas, con total cero o con algo agotado no se aprueba ni se paga. El mensaje nombra los productos agotados y la pantalla ofrece cambiarlos o quitarlos.
+
 ## Errores de pago
 
 | Código | Salida para el usuario |
@@ -28,4 +31,4 @@ Además, tras enviar un pedido se bloquea un nuevo pago a la misma tienda durant
 
 ## Aceptación
 - A8, A9, A10 y A13.
-- Cada verificación tiene una prueba que falla si se elimina (mutation testing).
+- Cada verificación tiene una prueba que falla si se elimina (mutation testing, resultados en `08-quality-ops.md`).
