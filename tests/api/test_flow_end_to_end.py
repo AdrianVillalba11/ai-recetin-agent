@@ -78,7 +78,7 @@ def build(tmp_path: Path, demo: str = "true", recipe: Any = RECIPE, **gateway_op
 def reach_cart(client: TestClient) -> dict[str, Any]:
     assert client.post("/api/recipe", json={"text": "lasaña para 6"}).status_code == 200
     plans = client.post("/api/search").json()["plans"]
-    state = client.post("/api/cart", json={"store_id": plans[0]["store"]["store_id"]})
+    state = client.post("/api/cart", json={"plan_id": plans[0]["id"]})
     assert state.status_code == 200, state.json()
     return state.json()
 
@@ -87,27 +87,49 @@ def reach_cart(client: TestClient) -> dict[str, Any]:
 def test_demo_llega_hasta_el_final_sin_llamar_a_place_order(tmp_path: Path) -> None:
     client, gateway = build(tmp_path)
     state = reach_cart(client)
-    assert state["receipt"]["total"] > 0
-    body = {"receipt_hash": state["receipt_hash"]}
+    assert state["receipts"][0]["receipt"]["total"] > 0
+    body = {"receipt_hash": state["receipts"][0]["hash"]}
     assert client.post("/api/approve", json=body).json()["state"] == "APPROVED"
     paid = client.post("/api/pay", json=body).json()
-    assert paid["state"] == "DEMO_COMPLETE" and paid["order"]["simulated"]
+    assert paid["state"] == "DEMO_COMPLETE" and paid["receipts"][0]["order"]["simulated"]
     assert gateway.count("place_order") == 0
 
 
 def test_con_demo_apagada_paga_una_sola_vez(tmp_path: Path) -> None:
     client, gateway = build(tmp_path, demo="false")
-    body = {"receipt_hash": reach_cart(client)["receipt_hash"]}
+    body = {"receipt_hash": reach_cart(client)["receipts"][0]["hash"]}
     client.post("/api/approve", json=body)
     assert client.post("/api/pay", json=body).json()["state"] == "ORDERED"
     assert client.post("/api/pay", json=body).status_code == 409
     assert gateway.count("place_order") == 1
 
 
+# ── Compra repartida ────────────────────────────────────────────────────────
+# La mozzarella está agotada en la primera tienda: se completa en otra.
+def test_lo_que_falta_se_compra_en_otra_tienda_y_se_paga_aparte(tmp_path: Path) -> None:
+    client, gateway = build(tmp_path, demo="false")
+    gateway.out_of_stock.add("1006")
+    state = reach_cart(client)
+    assert state["plans"][0]["missing"] == [] and len(state["receipts"]) == 2
+    first, second = (entry["hash"] for entry in state["receipts"])
+
+    client.post("/api/approve", json={"receipt_hash": first})
+    # Aprobar una tienda no permite pagar la otra.
+    assert client.post("/api/pay", json={"receipt_hash": second}).status_code == 409
+    partial = client.post("/api/pay", json={"receipt_hash": first}).json()
+    assert partial["state"] == "CART_READY"
+    # Con una tienda pagada no se puede rehacer la compra.
+    assert client.post("/api/search").status_code == 409
+
+    client.post("/api/approve", json={"receipt_hash": second})
+    assert client.post("/api/pay", json={"receipt_hash": second}).json()["state"] == "ORDERED"
+    assert gateway.count("place_order") == 2
+
+
 # ── Defensas ────────────────────────────────────────────────────────────────
 def test_no_se_puede_pagar_sin_aprobar(tmp_path: Path) -> None:
     client, gateway = build(tmp_path, demo="false")
-    body = {"receipt_hash": reach_cart(client)["receipt_hash"]}
+    body = {"receipt_hash": reach_cart(client)["receipts"][0]["hash"]}
     assert client.post("/api/pay", json=body).status_code == 409
     assert gateway.count("place_order") == 0
 
@@ -115,12 +137,15 @@ def test_no_se_puede_pagar_sin_aprobar(tmp_path: Path) -> None:
 def test_cambio_de_precio_obliga_a_aprobar_de_nuevo(tmp_path: Path) -> None:
     client, gateway = build(tmp_path, demo="false")
     state = reach_cart(client)
-    body = {"receipt_hash": state["receipt_hash"]}
+    body = {"receipt_hash": state["receipts"][0]["hash"]}
     client.post("/api/approve", json=body)
-    gateway.set_price(state["receipt"]["lines"][0]["product_id"], 99999)
+    gateway.set_price(state["receipts"][0]["receipt"]["lines"][0]["product_id"], 99999)
     assert client.post("/api/pay", json=body).status_code == 409
     after = client.get("/api/state").json()
-    assert after["state"] == "CART_READY" and after["receipt_hash"] != state["receipt_hash"]
+    assert (
+        after["state"] == "CART_READY"
+        and after["receipts"][0]["hash"] != state["receipts"][0]["hash"]
+    )
     assert gateway.count("place_order") == 0
 
 
@@ -130,7 +155,7 @@ def test_marcar_lo_que_ya_tengo_evita_buscarlo(tmp_path: Path) -> None:
     first = recipe["ingredients"][0]["id"]
     client.put("/api/recipe/ingredients", json={"owned_ids": [first]})
     plans = client.post("/api/search").json()["plans"]
-    assert all(m["ingredient_id"] != first for p in plans for m in p["matches"])
+    assert all(m["ingredient_id"] != first for p in plans for q in p["parts"] for m in q["matches"])
 
 
 def test_avisa_alergias(tmp_path: Path) -> None:

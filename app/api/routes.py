@@ -43,7 +43,7 @@ class OwnedBody(BaseModel):
 
 
 class CartBody(BaseModel):
-    store_id: int
+    plan_id: str = Field(max_length=60)
     excluded: list[str] = Field(default=[], max_length=20)
 
 
@@ -59,7 +59,6 @@ def build_router(
 
     # Todo lo que la pantalla necesita para dibujarse.
     def snapshot() -> dict[str, Any]:
-        receipt = flow.receipt
         return {
             "state": flow.state,
             "progress": flow.progress,
@@ -67,8 +66,15 @@ def build_router(
             "authenticated": session is None or session.is_authenticated(),
             "recipe": flow.recipe,
             "plans": flow.plans,
-            "receipt": receipt,
-            "receipt_hash": flow.receipt_hash() if receipt else None,
+            "receipts": [
+                {
+                    "receipt": receipt,
+                    "hash": flow.receipt_hash(receipt),
+                    "approved": flow.approved_store == receipt.store_id,
+                    "order": flow.orders.get(receipt.store_id),
+                }
+                for receipt in flow.receipts
+            ],
             "warnings": flow.warnings,
             "llm_cost_usd": round(tracer.cost_usd, 4),
         }
@@ -102,7 +108,7 @@ def build_router(
 
     @router.post("/api/cart")
     async def cart(body: CartBody) -> dict[str, Any]:
-        await flow.create_cart(body.store_id, body.excluded)
+        await flow.create_cart(body.plan_id, body.excluded)
         return snapshot()
 
     @router.post("/api/approve")
@@ -112,8 +118,8 @@ def build_router(
 
     @router.post("/api/pay")
     async def pay(body: HashBody) -> dict[str, Any]:
-        result = await flow.pay(body.receipt_hash)
-        return snapshot() | {"order": result}
+        await flow.pay(body.receipt_hash)
+        return snapshot()
 
     # ── Login con Rappi ─────────────────────────────────────────────────────
     @router.get("/auth/login")

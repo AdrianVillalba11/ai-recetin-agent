@@ -50,9 +50,9 @@
       </div>
 
       <div id="stores-card" class="card" hidden>
-        <h2>Elige la tienda</h2>
+        <h2>Elige cómo comprar</h2>
         <div id="stores"></div>
-        <p class="muted">Al armar el carrito se reemplaza el que tengas en esa tienda.</p>
+        <p class="muted">Al armar el carrito se reemplaza el que tengas en esas tiendas.</p>
         <button id="cart">Armar carrito</button>
       </div>
     </section>
@@ -60,13 +60,9 @@
     <!-- Recibo: todo lo que se muestra viene de Rappi -->
     <aside id="receipt-card" class="card" hidden>
       <h2>Tu recibo</h2>
-      <p id="store" class="muted"></p>
-      <ul id="lines"></ul>
-      <dl id="totals"></dl>
       <ul id="warnings"></ul>
-      <button id="approve">Aprobar este total</button>
-      <button id="pay" hidden>Pagar</button>
-      <p id="done" class="success" hidden></p>
+      <div id="receipts"></div>
+      <p id="grand-total" class="total"></p>
     </aside>
   </main>
 

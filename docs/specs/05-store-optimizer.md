@@ -18,3 +18,9 @@ Carpeta: `app/optimizer/`. Funciones puras: recibe `Match` por tienda y devuelve
 - A7, con pruebas por tabla para cada criterio de desempate.
 - Mismo resultado sin importar el orden de la entrada.
 - Sin tiendas con cobertura mayor que cero: lista vacía, sin error.
+
+## Compra repartida entre tiendas
+
+Se evalúa cada tienda sola y cada par de tiendas de distinto tipo (Rappi lleva un carrito por tipo). Orden: más ingredientes obligatorios, dentro del presupuesto, más ingredientes, menos tiendas, entrega inmediata, menos sustitutos y menor precio.
+
+Con presupuesto se reservan $5.000 por tienda para envío y servicio. Si se pasa, se elige lo más barato; si aún se pasa, se quitan opcionales. Si ni así alcanza, se avisa. Cada tienda se aprueba y se paga por separado.

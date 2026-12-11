@@ -9,7 +9,7 @@ const UNITS = { g: "g", ml: "ml", unit: "und" };
 const STEPS = { NEW: 1, RECIPE_READY: 2, SEARCHED: 3 };
 
 let view = null;          // último estado recibido
-let selectedStore = null; // tienda elegida
+let selectedPlan = null;  // forma de comprar elegida
 const excluded = new Set(); // ingredientes que el usuario quitó del carrito
 
 // ── Comunicación ────────────────────────────────────────────────────────────
@@ -106,40 +106,51 @@ function renderIngredients({ recipe }) {
 function renderStores({ plans, recipe }) {
   $("stores-card").hidden = !recipe || plans.length === 0;
   if ($("stores-card").hidden) return;
-  if (!plans.some((p) => p.store.store_id === selectedStore)) {
-    selectedStore = plans[0].store.store_id;
+  if (!plans.some((p) => p.id === selectedPlan)) {
+    selectedPlan = plans[0].id;
     excluded.clear();
   }
   const names = Object.fromEntries(recipe.ingredients.map((i) => [i.id, i.name]));
+  const listNames = (ids) => ids.map((id) => names[id]).join(", ");
   $("stores").replaceChildren(...plans.map((plan) => {
-    const chosen = plan.store.store_id === selectedStore;
+    const chosen = plan.id === selectedPlan;
     const card = element("div", undefined, "store" + (chosen ? " selected" : ""));
     card.tabIndex = 0;
     const pick = () => {
       if (chosen) return;
-      selectedStore = plan.store.store_id;
+      selectedPlan = plan.id;
       excluded.clear();
       renderStores(view);
     };
     card.addEventListener("click", pick);
     card.addEventListener("keydown", (event) => event.key === "Enter" && pick());
-    card.append(element("strong", plan.store.name),
-      element("div", plan.matches.length + " productos · estimado " +
-        money(plan.estimated_subtotal) +
-        (plan.store.delivery_now ? " · entrega ahora" : " · sin entrega inmediata"), "muted"));
-    if (plan.missing.length) {
-      card.append(element("div", "Faltan: " +
-        plan.missing.map((id) => names[id]).join(", "), "missing"));
+    const count = plan.parts.reduce((total, part) => total + part.matches.length, 0);
+    card.append(element("strong", plan.parts.map((part) => part.store.name).join(" + ")),
+      element("div", count + " productos · estimado " + money(plan.estimated_subtotal) +
+        " sin envío ni servicio" +
+        (plan.parts.length > 1 ? " · " + plan.parts.length + " pedidos" : "") +
+        (plan.parts.every((part) => part.store.delivery_now)
+          ? "" : " · no todo llega de inmediato"), "muted"));
+    if (recipe.budget) {
+      card.append(element("span",
+        plan.over_budget ? "supera tu presupuesto" : "dentro del presupuesto", "tag"));
     }
-    if (chosen) card.append(matchList(plan, names));
+    if (plan.missing.length) {
+      card.append(element("div", "No se encontró: " + listNames(plan.missing), "missing"));
+    }
+    if (plan.left_out.length) {
+      card.append(element("div",
+        "Opcionales fuera por presupuesto: " + listNames(plan.left_out), "missing"));
+    }
+    if (chosen) plan.parts.forEach((part) => card.append(...matchList(part, names)));
     return card;
   }));
 }
 
-// Productos de la tienda elegida, con sustitutos marcados y opción de quitarlos.
-function matchList(plan, names) {
+// Productos de cada tienda, con sustitutos marcados y opción de quitarlos.
+function matchList(part, names) {
   const list = element("ul");
-  list.append(...plan.matches.map((match) => {
+  list.append(...part.matches.map((match) => {
     const item = element("li", undefined, "item");
     const label = element("label");
     const box = element("input");
@@ -155,35 +166,52 @@ function matchList(plan, names) {
     item.append(label, element("span", money(match.product.price * match.units)));
     return item;
   }));
-  return list;
+  const delivery = part.store.delivery_now ? "entrega ahora" : "sin entrega inmediata";
+  return [element("h3", part.store.name + " · " + delivery), list];
 }
 
-function renderReceipt({ receipt, warnings, state }) {
-  $("receipt-card").hidden = !receipt;
-  if (!receipt) return;
-  $("store").textContent = receipt.store_name +
-    (receipt.eta_minutes ? " · " + receipt.eta_minutes + " min" : "") +
-    (receipt.payment_label ? " · " + receipt.payment_label : "");
-  $("lines").replaceChildren(...receipt.lines.map((line) => {
+// Un bloque por tienda: cada una se aprueba y se paga aparte.
+function renderReceipt({ receipts, warnings }) {
+  $("receipt-card").hidden = receipts.length === 0;
+  $("warnings").replaceChildren(...warnings.map((text) => element("li", text)));
+  $("receipts").replaceChildren(...receipts.map(receiptBlock));
+  $("grand-total").textContent = receipts.length > 1
+    ? "Total de las " + receipts.length + " tiendas: " +
+      money(receipts.reduce((total, entry) => total + entry.receipt.total, 0))
+    : "";
+}
+
+function receiptBlock({ receipt, hash, approved, order }) {
+  const block = element("section");
+  const lines = element("ul");
+  lines.append(...receipt.lines.map((line) => {
     const item = element("li", undefined, "item");
     item.append(element("span", line.units + " × " + line.name),
       element("span", money(line.line_total)));
     return item;
   }));
+  const totals = element("dl");
   const rows = [["Productos", receipt.subtotal], ["Envío", receipt.delivery],
     ["Servicio", receipt.service_fee], ["Propina", receipt.tip],
     ["Ya incluye descuento", receipt.discount], ["Total", receipt.total]];
-  $("totals").replaceChildren(...rows.flatMap(([name, value]) => {
+  totals.append(...rows.flatMap(([name, value]) => {
     const className = name === "Total" ? "total" : "";
     return [element("dt", name, className), element("dd", money(value), className)];
   }));
-  $("warnings").replaceChildren(...warnings.map((text) => element("li", text)));
+  block.append(element("h3", receipt.store_name),
+    element("p", [receipt.eta_minutes && receipt.eta_minutes + " min", receipt.payment_label]
+      .filter(Boolean).join(" · "), "muted"), lines, totals);
 
-  const finished = state === "ORDERED" || state === "DEMO_COMPLETE";
-  $("approve").hidden = state !== "CART_READY";
-  $("pay").hidden = state !== "APPROVED";
-  $("pay").textContent = "Pagar " + money(receipt.total);
-  $("done").hidden = !finished;
+  if (order) {
+    block.append(element("p", order.message, "success"));
+  } else {
+    const button = element("button",
+      approved ? "Pagar " + money(receipt.total) : "Aprobar este total");
+    button.addEventListener("click", () => run(() =>
+      api(approved ? "/api/pay" : "/api/approve", "POST", { receipt_hash: hash })));
+    block.append(button);
+  }
+  return block;
 }
 
 // ── Acciones ────────────────────────────────────────────────────────────────
@@ -208,13 +236,6 @@ function saveOwned() {
 
 $("search").addEventListener("click", () => run(() => api("/api/search", "POST")));
 $("cart").addEventListener("click", () => run(() =>
-  api("/api/cart", "POST", { store_id: selectedStore, excluded: [...excluded] })));
-$("approve").addEventListener("click", () => run(() =>
-  api("/api/approve", "POST", { receipt_hash: view.receipt_hash })));
-$("pay").addEventListener("click", () => run(async () => {
-  const state = await api("/api/pay", "POST", { receipt_hash: view.receipt_hash });
-  $("done").textContent = state.order.message;
-  return state;
-}));
+  api("/api/cart", "POST", { plan_id: selectedPlan, excluded: [...excluded] })));
 
 run(() => api("/api/state"));

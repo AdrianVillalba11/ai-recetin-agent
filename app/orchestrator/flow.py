@@ -18,6 +18,7 @@ from app.domain.models import (
     ImagePart,
     Ingredient,
     OrderResult,
+    PurchasePlan,
     Receipt,
     Recipe,
     StoreMatches,
@@ -26,14 +27,14 @@ from app.domain.models import (
 )
 from app.domain.ports import RappiGateway
 from app.matching.matcher import Matcher, MatchReport
-from app.optimizer.optimizer import rank_plans
+from app.optimizer.optimizer import purchase_options, rank_plans
 from app.recipes.interpreter import RecipeInterpreter
 
 # ── Topes (spec 07) ─────────────────────────────────────────────────────────
-MAX_SEARCHES = 40  # por búsqueda de receta
+MAX_SEARCHES = 50  # por búsqueda de receta
 PARALLEL_SEARCHES = 5
 MAX_RECIPES = 10  # por sesión
-TOP_STORES_TO_COMPLETE = 2
+TOP_STORES_TO_COMPLETE = 3
 
 
 class State(StrEnum):
@@ -70,8 +71,10 @@ class Flow:
         self.state = State.NEW
         self.progress = ""
         self.recipe: Recipe | None = None
-        self.plans: list[StorePlan] = []
-        self.receipt: Receipt | None = None
+        self.plans: list[PurchasePlan] = []
+        self.receipts: list[Receipt] = []  # uno por tienda
+        self.orders: dict[int, OrderResult] = {}  # por id de tienda, ya pagadas
+        self._approved: int | None = None  # tienda del recibo aprobado
         self.warnings: list[str] = []
         self._address: Address | None = None
 
@@ -92,7 +95,12 @@ class Flow:
     def _drop_cart(self) -> None:
         """Cualquier cambio anterior al pago anula la aprobación (R3)."""
         self._guard.invalidate()
-        self.receipt = None
+        self.receipts, self.orders, self._approved = [], {}, None
+
+    def _no_partial_order(self) -> None:
+        """Rehacer el carrito tras pagar una tienda podría pedir dos veces lo mismo."""
+        if self.orders and self.state not in (State.ORDERED, State.DEMO_COMPLETE):
+            raise FlowError("Ya pagaste una tienda de esta compra. Paga las demás.")
 
     # ── 1. Receta ───────────────────────────────────────────────────────────
     async def interpret(self, text: str, image: ImagePart | None = None) -> Recipe | Clarification:
@@ -112,6 +120,7 @@ class Flow:
     async def set_owned(self, owned_ids: Sequence[str]) -> Recipe:
         async with self._busy(State.RECIPE_READY, State.SEARCHED, State.CART_READY, State.APPROVED):
             recipe = self._require_recipe()
+            self._no_partial_order()
             owned = set(owned_ids)
             ingredients = tuple(
                 i.model_copy(update={"owned": i.id in owned}) for i in recipe.ingredients
@@ -123,9 +132,10 @@ class Flow:
             return self.recipe
 
     # ── 3 a 6. Buscar, validar y elegir tienda ──────────────────────────────
-    async def search(self) -> list[StorePlan]:
+    async def search(self) -> list[PurchasePlan]:
         async with self._busy(State.RECIPE_READY, State.SEARCHED, State.CART_READY, State.APPROVED):
             recipe = self._require_recipe()
+            self._no_partial_order()
             self._drop_cart()
             self._searches = 0
             wanted = [i for i in recipe.ingredients if not i.owned]
@@ -150,7 +160,7 @@ class Flow:
             for plan in rank_plans(wanted, list(stores.values()), TOP_STORES_TO_COMPLETE):
                 stores = await self._complete(plan, wanted, stores)
 
-            self.plans = rank_plans(recipe.ingredients, list(stores.values()))
+            self.plans = purchase_options(recipe.ingredients, list(stores.values()), recipe.budget)
             self.state = State.SEARCHED
             return self.plans
 
@@ -197,45 +207,67 @@ class Flow:
         }
         return _merge(await self._matcher.match(missing, own), stores)
 
-    # ── 7. Carrito y recibo ─────────────────────────────────────────────────
-    async def create_cart(self, store_id: int, excluded: Sequence[str] = ()) -> Receipt:
+    # ── 7. Carritos y recibos ───────────────────────────────────────────────
+    async def create_cart(self, plan_id: str, excluded: Sequence[str] = ()) -> list[Receipt]:
         async with self._busy(State.SEARCHED, State.CART_READY, State.APPROVED):
             recipe = self._require_recipe()
-            plan = next((p for p in self.plans if p.store.store_id == store_id), None)
+            self._no_partial_order()
+            plan = next((p for p in self.plans if p.id == plan_id), None)
             if plan is None or self._address is None:
-                raise FlowError("Esa tienda no está entre las opciones.")
+                raise FlowError("Esa opción no está disponible.")
             self._drop_cart()
             self.state = State.SEARCHED
 
-            # Dos ingredientes pueden usar el mismo producto: se suman las unidades.
-            units: dict[str, int] = {}
-            for match in plan.matches:
-                if match.ingredient_id not in set(excluded):
-                    product_id = match.product.product_id
-                    units[product_id] = units.get(product_id, 0) + match.units
-            if not units:
+            carts = []
+            for part in plan.parts:
+                # Dos ingredientes pueden usar el mismo producto: se suman.
+                units: dict[str, int] = {}
+                for match in part.matches:
+                    if match.ingredient_id not in set(excluded):
+                        product_id = match.product.product_id
+                        units[product_id] = units.get(product_id, 0) + match.units
+                if units:
+                    carts.append((part.store, units))
+            if not carts:
                 raise FlowError("No queda ningún producto para el carrito.")
-            lines = [CartLine(product_id=key, units=value) for key, value in units.items()]
 
+            # Primero se arman todos y después se leen: si uno borrara a otro,
+            # la lectura falla en vez de mostrar un recibo que ya no existe.
             self.progress = "Armando el carrito"
-            await self._gateway.create_cart(plan.store, lines, self._address.id)
-            receipt = await self._gateway.view_cart(plan.store.store_type)
-            if receipt.store_id != store_id:
-                raise RappiUnavailable("El carrito no corresponde a la tienda elegida.")
+            for store, units in carts:
+                lines = [CartLine(product_id=key, units=value) for key, value in units.items()]
+                await self._gateway.create_cart(store, lines, self._address.id)
+            receipts = []
+            for store, _ in carts:
+                receipt = await self._gateway.view_cart(store.store_type)
+                if receipt.store_id != store.store_id:
+                    raise RappiUnavailable("El carrito no corresponde a la tienda elegida.")
+                receipts.append(receipt)
 
-            self.warnings = await self._warnings(recipe, receipt, set(units))
-            self.receipt = receipt
+            requested = [set(units) for _, units in carts]
+            self.warnings = await self._warnings(recipe, receipts, requested)
+            self.receipts = receipts
             self.state = State.CART_READY
-            return receipt
+            return receipts
 
     # Avisos que el usuario debe ver antes de aprobar (R12, R13).
-    async def _warnings(self, recipe: Recipe, receipt: Receipt, requested: set[str]) -> list[str]:
+    async def _warnings(
+        self, recipe: Recipe, receipts: list[Receipt], requested: list[set[str]]
+    ) -> list[str]:
         warnings = []
-        if requested - {line.product_id for line in receipt.lines}:
+        if any(
+            wanted - {line.product_id for line in receipt.lines}
+            for receipt, wanted in zip(receipts, requested, strict=True)
+        ):
             warnings.append("Rappi no incluyó todos los productos pedidos. Revisa la lista.")
-        if recipe.budget is not None and receipt.total > recipe.budget:
-            over = receipt.total - recipe.budget
+        total = sum(receipt.total for receipt in receipts)
+        if recipe.budget is not None and total > recipe.budget:
+            over = total - recipe.budget
             warnings.append(f"El total supera tu presupuesto por $ {over:,}.".replace(",", "."))
+        if len(receipts) > 1:
+            warnings.append(
+                "Son pedidos separados: cada tienda se aprueba, se paga y se entrega aparte."
+            )
         try:
             preferences = await self._gateway.preferences()
         except AppError:
@@ -251,21 +283,34 @@ class Flow:
             )
         return warnings
 
-    def receipt_hash(self) -> str:
-        return self._guard.receipt_hash(self._require_receipt())
+    def receipt_hash(self, receipt: Receipt) -> str:
+        return self._guard.receipt_hash(receipt)
 
-    # ── 8. Aprobar y pagar ──────────────────────────────────────────────────
+    # ── 8. Aprobar y pagar, una tienda a la vez ─────────────────────────────
+    def _pending(self, receipt_hash: str) -> Receipt:
+        # La pantalla debe estar viendo el mismo recibo que el servidor.
+        for receipt in self.receipts:
+            if receipt.store_id not in self.orders:
+                if self._guard.receipt_hash(receipt) == receipt_hash:
+                    return receipt
+        raise ApprovalInvalid("El recibo cambió. Revísalo y apruébalo de nuevo.")
+
     async def approve(self, receipt_hash: str) -> None:
         async with self._busy(State.CART_READY, State.APPROVED):
-            receipt = self._require_receipt()
-            # La pantalla debe estar viendo el mismo recibo que el servidor.
-            if self._guard.receipt_hash(receipt) != receipt_hash:
-                raise ApprovalInvalid("El recibo cambió. Revísalo y apruébalo de nuevo.")
+            receipt = self._pending(receipt_hash)
             self._guard.approve(receipt)
+            self._approved = receipt.store_id
             self.state = State.APPROVED
+
+    @property
+    def approved_store(self) -> int | None:
+        return self._approved if self.state == State.APPROVED else None
 
     async def pay(self, receipt_hash: str) -> OrderResult:
         async with self._busy(State.APPROVED):
+            receipt = self._pending(receipt_hash)
+            if receipt.store_id != self._approved:
+                raise ApprovalInvalid("Aprueba este recibo antes de pagarlo.")
             self.progress = "Verificando el pedido"
             try:
                 result = await self._guard.pay(receipt_hash)
@@ -273,29 +318,29 @@ class Flow:
                 # Si no se pudo pagar, se vuelve a pedir aprobación sobre el
                 # carrito actual (A8).
                 self.state = State.CART_READY
-                await self._refresh_receipt()
+                await self._refresh_receipt(receipt)
                 raise
-            self.state = State.DEMO_COMPLETE if result.simulated else State.ORDERED
+            self.orders[receipt.store_id] = result
+            if len(self.orders) < len(self.receipts):
+                self.state = State.CART_READY
+            else:
+                self.state = State.DEMO_COMPLETE if result.simulated else State.ORDERED
             return result
 
-    async def _refresh_receipt(self) -> None:
-        receipt = self._require_receipt()
+    async def _refresh_receipt(self, old: Receipt) -> None:
+        position = self.receipts.index(old)
         try:
-            self.receipt = await self._gateway.view_cart(receipt.store_type)
+            self.receipts[position] = await self._gateway.view_cart(old.store_type)
         except AppError:
-            self.receipt = None
-            self.state = State.SEARCHED
+            del self.receipts[position]
+            if not self.receipts:
+                self.state = State.SEARCHED
 
     # ── Ayudas ──────────────────────────────────────────────────────────────
     def _require_recipe(self) -> Recipe:
         if self.recipe is None:
             raise FlowError("Primero escribe una receta.")
         return self.recipe
-
-    def _require_receipt(self) -> Receipt:
-        if self.receipt is None:
-            raise FlowError("Primero arma el carrito.")
-        return self.receipt
 
 
 # ── Unir rondas de búsqueda ─────────────────────────────────────────────────

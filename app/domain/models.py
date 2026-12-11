@@ -112,6 +112,17 @@ class StorePlan(Model):
     estimated_subtotal: Money  # sin envío ni servicio: se conocen con el carrito
 
 
+class PurchasePlan(Model):
+    """Una forma de hacer la compra: en una tienda o repartida entre varias."""
+
+    id: Text  # ids de las tiendas, por ejemplo "101-202"
+    parts: tuple[StoreMatches, ...]  # qué se compra en cada tienda
+    missing: tuple[str, ...]  # ids que ninguna de esas tiendas tiene
+    left_out: tuple[str, ...] = ()  # opcionales que no entraron por presupuesto
+    estimated_subtotal: Money
+    over_budget: bool = False
+
+
 # ── Carrito y pago ──────────────────────────────────────────────────────────
 class CartLine(Model):
     product_id: Text

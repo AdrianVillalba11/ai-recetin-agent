@@ -112,6 +112,7 @@ li.item { display: flex; gap: 10px; justify-content: space-between; padding: 9px
 .store { display: block; border: 2px solid var(--line); border-radius: 14px; padding: 12px;
   margin-bottom: 10px; cursor: pointer; }
 .store.selected { border-color: var(--brand); }
+h3 { margin: 12px 0 2px; font-size: 15px; }
 .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--warn-bg); }
 .missing { color: var(--brand-dark); font-size: 13px; }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 4px; margin: 12px 0; }

@@ -96,7 +96,7 @@ class FakeRappiGateway:
         self._prices: dict[str, int] = {}
         self._failures: dict[str, list[tuple[Exception, bool]]] = {}
         self._always: dict[str, Exception] = {}
-        self._cart: tuple[StoreResult, tuple[CartLine, ...], int] | None = None
+        self._carts: dict[str, tuple[StoreResult, tuple[CartLine, ...], int]] = {}  # por tipo
 
     # ── Control desde las pruebas ───────────────────────────────────────────
     def fail(
@@ -185,14 +185,15 @@ class FakeRappiGateway:
         self, store: StoreResult, lines: Sequence[CartLine], address_id: int
     ) -> None:
         self._enter("create_cart")
-        self._cart = (store, tuple(lines), address_id)
+        self._carts[store.store_type] = (store, tuple(lines), address_id)
 
     async def view_cart(self, store_type: str) -> Receipt:
         self._enter("view_cart")
         # Igual que el real: sin carrito o con otro tipo de tienda no hay recibo.
-        if self._cart is None or self._cart[0].store_type != store_type or not self._cart[1]:
+        cart = self._carts.get(store_type)
+        if cart is None or not cart[1]:
             raise RappiUnavailable("No hay carrito para ese tipo de tienda")
-        store, cart_lines, address_id = self._cart
+        store, cart_lines, address_id = cart
         catalog = {
             item[1]: item
             for (identifier, _, _), items in _CATALOG.items()
@@ -236,13 +237,15 @@ class FakeRappiGateway:
 
     async def place_order(self, store_type: str) -> OrderResult:
         late_error = self._enter("place_order")
-        if self._cart is None or self._cart[0].store_type != store_type:
+        if store_type not in self._carts:
             raise RappiUnavailable("No hay carrito para ese tipo de tienda")
         order = ActiveOrder(
-            order_id=5000 + len(self.orders), store_name=self._cart[0].name, state="created"
+            order_id=5000 + len(self.orders),
+            store_name=self._carts[store_type][0].name,
+            state="created",
         )
         self.orders.append(order)
-        self._cart = None
+        del self._carts[store_type]
         if late_error is not None:
             raise late_error
         return OrderResult(order_id=order.order_id, message="Pedido de ejemplo creado")
