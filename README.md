@@ -157,7 +157,8 @@ Las instrucciones se ajustaron mirando estos mismos casos, así que las cifras s
 - Máximo dos tiendas, de distinto tipo. Envío y servicio se conocen al armar el carrito; antes se estiman en $5.000 por tienda y pueden ser mayores.
 - Solo productos por unidad: la venta por peso queda fuera.
 - Dos búsquedas iguales pueden dar resultados distintos.
-- Sin verificar contra Rappi real: la respuesta de `place_order`, un pedido en curso, la entrada por foto, cancelar a mitad de una búsqueda y cambiar un producto agotado.
+- La entrada por foto se probó a mano, sin evals que la midan.
+- Sin verificar contra Rappi real: la respuesta de `place_order`, un pedido en curso, cancelar a mitad de una búsqueda y reemplazar un producto agotado por otro (quitarlo sí se probó).
 
 ## Trabajo futuro
 1. Varios usuarios con su propia sesión y el estado en una base de datos.
