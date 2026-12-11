@@ -1,12 +1,14 @@
 # ai-recetin-agent
 
 
-https://github.com/user-attachments/assets/e1385060-2e58-47d2-a951-61b883c1dfe1
-
-
 Escribes una receta y la app arma el carrito de supermercado en Rappi usando su servidor MCP, listo para aprobar y pagar. Claude interpreta y valida; **el pago lo controla el código**.
 
 > Prototipo no oficial. Arranca en **modo demo**: nunca envía un pedido ni cobra.
+
+## Demo en video
+Recorrido narrado de unos 5 minutos sobre la app en modo demo: de la receta (escrita o con foto) al carrito de Rappi, pasando por el ajuste de ingredientes, la comparación de tiendas, un producto agotado y la aprobación del total. Algunas pausas van aceleradas x8 y marcadas en pantalla.
+
+https://github.com/user-attachments/assets/e1385060-2e58-47d2-a951-61b883c1dfe1
 
 ## El problema
 Comprar los ingredientes de una receta obliga a buscar uno por uno, descartar lo que no es, calcular paquetes y comparar tiendas.
