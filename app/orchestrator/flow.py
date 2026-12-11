@@ -34,7 +34,7 @@ from app.recipes.interpreter import RecipeInterpreter
 MAX_SEARCHES = 50  # por búsqueda de receta
 PARALLEL_SEARCHES = 5
 MAX_RECIPES = 10  # por sesión
-TOP_STORES_TO_COMPLETE = 3
+TOP_STORES_TO_COMPLETE = 2
 
 
 class State(StrEnum):
@@ -66,6 +66,7 @@ class Flow:
         self._lock = asyncio.Lock()
         self._recipes_used = 0
         self._searches = 0
+        self._limit = asyncio.Semaphore(PARALLEL_SEARCHES)
 
         # ── Estado de la sesión ─────────────────────────────────────────────
         self.state = State.NEW
@@ -138,6 +139,7 @@ class Flow:
             self._no_partial_order()
             self._drop_cart()
             self._searches = 0
+            self._limit = asyncio.Semaphore(PARALLEL_SEARCHES)  # compartido por tiendas
             wanted = [i for i in recipe.ingredients if not i.owned]
             if not wanted:
                 raise FlowError("No hay ingredientes por comprar.")
@@ -157,8 +159,9 @@ class Flow:
                 stores = _merge(await self._matcher.match(retried, found), stores)
 
             # Completar las mejores tiendas: buscar dentro de ellas lo que falta.
-            for plan in rank_plans(wanted, list(stores.values()), TOP_STORES_TO_COMPLETE):
-                stores = await self._complete(plan, wanted, stores)
+            best = rank_plans(wanted, list(stores.values()), TOP_STORES_TO_COMPLETE)
+            for report in await asyncio.gather(*(self._complete(p, wanted) for p in best)):
+                stores = _merge(report, stores)
 
             self.plans = purchase_options(recipe.ingredients, list(stores.values()), recipe.budget)
             self.state = State.SEARCHED
@@ -172,7 +175,7 @@ class Flow:
     ) -> dict[str, list[StoreResult]]:
         assert self._address is not None
         address = self._address
-        limit = asyncio.Semaphore(PARALLEL_SEARCHES)
+        limit = self._limit
         names = {i.id: i.name for i in ingredients}
         # El tope se aplica antes de llamar: lo que no cabe queda como faltante.
         ids = [i.id for i in ingredients if i.id in queries][: MAX_SEARCHES - self._searches]
@@ -192,11 +195,10 @@ class Flow:
         self,
         plan: StorePlan,
         wanted: Sequence[Ingredient],
-        stores: dict[int, StoreMatches],
-    ) -> dict[int, StoreMatches]:
+    ) -> MatchReport:
         missing = [i for i in wanted if i.id in plan.missing]
         if not missing or self._searches >= MAX_SEARCHES:
-            return stores
+            return MatchReport()
         queries = {i.id: i.search_query for i in missing}
         found = await self._search_many(queries, missing, plan.store.store_id)
         self.progress = f"Completando en {plan.store.name}"
@@ -205,7 +207,7 @@ class Flow:
             key: [s for s in results if s.store_id == plan.store.store_id]
             for key, results in found.items()
         }
-        return _merge(await self._matcher.match(missing, own), stores)
+        return await self._matcher.match(missing, own)
 
     # ── 7. Carritos y recibos ───────────────────────────────────────────────
     async def create_cart(self, plan_id: str, excluded: Sequence[str] = ()) -> list[Receipt]:

@@ -19,7 +19,7 @@ import json
 import os
 import secrets
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Generator
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -38,7 +38,7 @@ from mcp.shared.auth import (
 from mcp_types import CallToolRequest, CallToolRequestParams, CallToolResult, TextContent
 from pydantic import AnyUrl
 
-from app.domain.errors import RappiAuthRequired, RappiUnavailable
+from app.domain.errors import RappiAuthRequired, RappiRateLimited, RappiUnavailable
 from app.rappi.gateway import ALLOWED_TOOLS, TIMEOUT_SECONDS
 
 SERVER_URL = "https://mcp.rappi.com/mcp"
@@ -46,6 +46,8 @@ REDIRECT_URI = "http://localhost:8000/auth/callback"
 # Relativa a la carpeta de trabajo: en Docker es el volumen /srv/tokens.
 TOKEN_PATH = Path("tokens/rappi.json")
 LOGIN_TIMEOUT_SECONDS = 600.0
+# Con menos vida que esto, el token se renueva por el camino de OAuth.
+EXPIRY_MARGIN_SECONDS = 120.0
 
 
 # ── Sesión en disco ─────────────────────────────────────────────────────────
@@ -122,12 +124,32 @@ class _PersistentOAuthProvider(OAuthClientProvider):
         )
 
 
+# ── Token vigente: sin candado ──────────────────────────────────────────────
+# El proveedor OAuth del SDK retiene un candado durante toda la petición, así que
+# las búsquedas simultáneas harían fila. Mientras el token sirva basta con
+# enviarlo; renovar sigue pasando por el proveedor, de a una vez.
+class _Bearer(httpx2.Auth):
+    def __init__(self, token: str) -> None:
+        self._token = token
+
+    def auth_flow(
+        self, request: httpx2.Request
+    ) -> Generator[httpx2.Request, httpx2.Response, None]:
+        request.headers["Authorization"] = f"Bearer {self._token}"
+        yield request
+
+
 # ── Utilidades ──────────────────────────────────────────────────────────────
 def _needs_login(error: BaseException) -> bool:
     # El SDK usa grupos de tareas: el error puede llegar envuelto.
     if isinstance(error, BaseExceptionGroup):
         return any(_needs_login(inner) for inner in error.exceptions)
     return isinstance(error, RappiAuthRequired)
+
+
+def _seconds(value: str | None) -> float:
+    # Sin un número válido se asume medio minuto.
+    return float(value) if value and value.isdigit() else 30.0
 
 
 def _payload(result: CallToolResult) -> dict[str, Any]:
@@ -209,13 +231,13 @@ class RappiSession:
     # ── Una conexión MCP por llamada ────────────────────────────────────────
     async def _run(
         self,
-        provider: OAuthClientProvider,
+        auth: httpx2.Auth,
         name: str,
         arguments: dict[str, Any],
         on_response: Callable[[httpx2.Response], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         async with httpx2.AsyncClient(
-            auth=provider,
+            auth=auth,
             timeout=TIMEOUT_SECONDS,
             transport=self._transport,
             event_hooks={"response": [on_response] if on_response else []},
@@ -243,25 +265,44 @@ class RappiSession:
         # Ante un 401 se corta de inmediato: así el SDK no registra clientes ni
         # inicia autorizaciones, y no repite la petición (importante al pagar).
         rejected = False
+        retry_after: float | None = None
 
         async def stop_on_401(response: httpx2.Response) -> None:
-            nonlocal rejected
+            nonlocal rejected, retry_after
+            if response.status_code == 429:
+                retry_after = _seconds(response.headers.get("retry-after"))
+                raise RappiRateLimited(retry_after)
             if response.status_code == 401:
                 rejected = True
                 raise RappiAuthRequired("Rappi rechazó la sesión")
 
-        if self._provider is None:
-            self._provider = self._new_provider(_no_redirect, _no_callback)
+        auth: httpx2.Auth | None = self._fresh_token()
+        if auth is None:
+            if self._provider is None:
+                self._provider = self._new_provider(_no_redirect, _no_callback)
+            auth = self._provider
         try:
-            return await self._run(self._provider, name, arguments, stop_on_401)
+            return await self._run(auth, name, arguments, stop_on_401)
         except RappiUnavailable:
             raise
         except Exception as error:
+            if retry_after is not None:
+                raise RappiRateLimited(retry_after) from None
             if rejected or _needs_login(error):
                 self._provider = None
                 raise RappiAuthRequired("Se necesita iniciar sesión en Rappi") from None
             # No se copia el error original: puede incluir datos de la petición.
             raise RappiUnavailable(f"Rappi no respondió ({name})") from None
+
+    def _fresh_token(self) -> _Bearer | None:
+        saved = self._storage.read()
+        expires_at = saved.get("expires_at")
+        token = (saved.get("tokens") or {}).get("access_token")
+        if not token or expires_at is None:
+            return None
+        if float(expires_at) - time.time() < EXPIRY_MARGIN_SECONDS:
+            return None
+        return _Bearer(token)
 
     # ── Login desde la web ──────────────────────────────────────────────────
     # El SDK hace todo el flujo dentro de una petición. Por eso corre en una

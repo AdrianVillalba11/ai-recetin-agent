@@ -14,6 +14,14 @@ class RappiAuthRequired(AppError):
     """No hay sesión válida: el usuario debe iniciar sesión."""
 
 
+class RappiRateLimited(RappiUnavailable):
+    """Rappi rechazó la consulta por exceso de peticiones; `retry_after` en segundos."""
+
+    def __init__(self, retry_after: float) -> None:
+        super().__init__("Rappi pidió esperar antes de seguir consultando")
+        self.retry_after = retry_after
+
+
 class PaymentOutcomeUnknown(RappiUnavailable):
     """Se pidió el cobro y no se sabe si el pedido se hizo: no se debe repetir."""
 

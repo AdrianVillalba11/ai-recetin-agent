@@ -54,3 +54,7 @@ class LLMClient(Protocol):
 ## Aceptación
 - Los modelos rechazan cantidades o precios negativos y unidades desconocidas.
 - `app/domain` no importa nada de red, disco ni frameworks.
+
+## Límite de consultas
+
+Rappi responde 429 (`TOOLCALL_RATE_LIMIT`) ante ráfagas. El gateway permite 20 búsquedas por minuto y, si aun así lo rechazan, espera lo que indique `Retry-After` antes de repetir la lectura.

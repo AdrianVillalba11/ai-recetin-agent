@@ -4,6 +4,7 @@ El modelo solo decide si un candidato corresponde al ingrediente. Qué candidato
 existen, cuántos paquetes se compran y cuál se elige en cada tienda lo decide el código.
 """
 
+import asyncio
 import json
 from collections.abc import Mapping, Sequence
 from typing import Literal
@@ -27,6 +28,8 @@ from app.matching.packs import package_content, units_needed
 MAX_UNITS_WITHOUT_REVIEW = 10  # por encima, el usuario debe mirar la cantidad
 _MAX_TEXT = 200  # recorta nombres y motivos desmedidos
 _MAX_QUERY = 100
+# Varios lotes pequeños en paralelo responden antes que uno grande.
+INGREDIENTS_PER_CALL = 5
 _REVIEW_NOTE = "Revisa la cantidad"
 
 # ── Instrucciones para el modelo ────────────────────────────────────────────
@@ -40,7 +43,8 @@ Para cada candidato responde con su "key" y un veredicto:
 - "reject": no corresponde. Por ejemplo, otro tipo de queso cuando se pide mozzarella, o
   macarrones o espagueti cuando se pide pasta para lasaña. Ante la duda, "reject".
 
-En "reason" escribe un motivo corto en español.
+En "reason" escribe un motivo corto en español solo si el veredicto es "substitute";
+en los demás casos déjalo vacío.
 Usa solo las claves recibidas y no inventes productos.
 Si todos los candidatos de un ingrediente son "reject" o no tiene candidatos, agrega en
 "retry_queries" una búsqueda alternativa corta en español, distinta de la usada y sin cantidades.
@@ -93,7 +97,7 @@ class Matcher:
         ingredients: Sequence[Ingredient],
         results: Mapping[str, Sequence[StoreResult]],
     ) -> MatchReport:
-        """Valida en un solo lote lo encontrado y arma las coincidencias por tienda."""
+        """Valida en lotes lo encontrado y arma las coincidencias por tienda."""
         # ── Qué se evalúa ───────────────────────────────────────────────────
         # Lo que ya hay en casa no se compra. Un ingrediente sin entrada en
         # `results` no se buscó en esta ronda, así que tampoco se opina sobre él.
@@ -102,10 +106,17 @@ class Matcher:
             return MatchReport()
         stores, candidates = self._collect(wanted, results)
 
-        # ── Una sola pregunta al modelo ─────────────────────────────────────
-        payload, keys = self._payload(wanted, candidates)
-        judgement = await self._llm.structured(SYSTEM_PROMPT, [TextPart(text=payload)], Judgement)
-        accepted = self._accepted(judgement, keys)
+        # ── Preguntar al modelo por lotes simultáneos ───────────────────────
+        batches = [
+            wanted[start : start + INGREDIENTS_PER_CALL]
+            for start in range(0, len(wanted), INGREDIENTS_PER_CALL)
+        ]
+        answers = await asyncio.gather(*(self._judge(batch, candidates) for batch in batches))
+        accepted: Accepted = {}
+        retry_queries: list[RetryQuery] = []
+        for answer, found in answers:
+            accepted |= found
+            retry_queries += answer.retry_queries
 
         # ── Elegir en cada tienda ───────────────────────────────────────────
         # A lo sumo un producto por ingrediente: el de mejor posición.
@@ -124,8 +135,16 @@ class Matcher:
 
         return MatchReport(
             store_matches=tuple(store_matches),
-            retry_queries=self._retries(judgement, wanted, {i for i, _ in accepted}),
+            retry_queries=self._retries(retry_queries, wanted, {i for i, _ in accepted}),
         )
+
+    async def _judge(
+        self, batch: Sequence[Ingredient], candidates: Mapping[str, Candidates]
+    ) -> tuple[Judgement, Accepted]:
+        # Las claves valen solo dentro de su lote.
+        payload, keys = self._payload(batch, candidates)
+        judgement = await self._llm.structured(SYSTEM_PROMPT, [TextPart(text=payload)], Judgement)
+        return judgement, self._accepted(judgement, keys)
 
     # ── Agrupar por tienda y descartar lo que no se puede comprar ───────────
     @staticmethod
@@ -243,11 +262,11 @@ class Matcher:
     # Solo para ingredientes sin ningún candidato aceptado, y que de verdad cambien.
     @staticmethod
     def _retries(
-        judgement: Judgement, wanted: Sequence[Ingredient], accepted: set[str]
+        proposed: Sequence[RetryQuery], wanted: Sequence[Ingredient], accepted: set[str]
     ) -> dict[str, str]:
         used = {i.id: _normalize(i.search_query) for i in wanted if i.id not in accepted}
         retries: dict[str, str] = {}
-        for retry in judgement.retry_queries:
+        for retry in proposed:
             query = " ".join(retry.query.split())[:_MAX_QUERY]
             previous = used.get(retry.ingredient_id)
             if previous is not None and query and _normalize(query) != previous:

@@ -22,3 +22,5 @@ Carpeta: `app/matching/`.
 - A4, A5 y A6 de la spec maestra.
 - Pruebas por tabla de `parse_presentation` con los formatos observados.
 - Nunca compara `g` con `ml`: queda para revisión.
+
+La validación se envía en lotes simultáneos de 5 ingredientes. El modelo explica el motivo solo en los sustitutos.

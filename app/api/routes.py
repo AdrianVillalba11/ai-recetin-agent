@@ -17,6 +17,7 @@ from app.domain.errors import (
     PaymentError,
     PaymentOutcomeUnknown,
     RappiAuthRequired,
+    RappiRateLimited,
     RappiUnavailable,
 )
 from app.domain.models import Clarification, ImagePart
@@ -141,6 +142,7 @@ def build_router(
 _ERRORS: list[tuple[type[AppError], int, str]] = [
     (PaymentOutcomeUnknown, 502, ""),
     (RappiAuthRequired, 401, "Inicia sesión en Rappi para continuar."),
+    (RappiRateLimited, 429, "Rappi pide esperar un momento. Intenta de nuevo en un minuto."),
     (RappiUnavailable, 502, "Rappi no respondió como esperábamos. Intenta de nuevo."),
     (LLMUnavailable, 503, "El asistente no está disponible. Intenta de nuevo."),
     (LLMInvalidOutput, 502, "No pude interpretar la respuesta. Intenta con otras palabras."),

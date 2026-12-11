@@ -9,12 +9,14 @@ Formas marcadas con SUPUESTO: no se han visto contra Rappi real.
 
 import asyncio
 import re
+import time
+from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from pydantic import ValidationError
 
-from app.domain.errors import PaymentError, RappiAuthRequired, RappiUnavailable
+from app.domain.errors import PaymentError, RappiAuthRequired, RappiRateLimited, RappiUnavailable
 from app.domain.models import (
     ActiveOrder,
     Address,
@@ -46,6 +48,10 @@ ALLOWED_TOOLS = frozenset(
     }
 )
 TIMEOUT_SECONDS = 15.0
+# Tope propio de búsquedas, por debajo del límite que se observó en Rappi.
+SEARCHES_PER_WINDOW = 20
+SEARCH_WINDOW_SECONDS = 60.0
+MAX_RATE_WAIT_SECONDS = 45.0
 MAX_READ_RETRIES = 2
 BACKOFF_SECONDS = 0.5
 
@@ -279,12 +285,16 @@ class McpRappiGateway:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         max_stores: int = 5,
         max_products: int = 10,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._call_tool = call_tool
         self.timeout = timeout
         self._sleep = sleep
         self._max_stores = max_stores
         self._max_products = max_products
+        self._clock = clock
+        self._searched_at: deque[float] = deque()
+        self._pace = asyncio.Lock()
 
     # ── Llamadas ────────────────────────────────────────────────────────────
     # Un solo intento, con lista permitida y tiempo máximo. Cualquier fallo que
@@ -302,11 +312,26 @@ class McpRappiGateway:
         except Exception:
             raise RappiUnavailable(f"Rappi no respondió ({name})") from None
 
+    # Rappi limita las consultas. Se permite una ráfaga y, al llegar al tope de la
+    # ventana, se espera en vez de provocar el rechazo.
+    async def _wait_turn(self) -> None:
+        async with self._pace:
+            while True:
+                now = self._clock()
+                while self._searched_at and now - self._searched_at[0] >= SEARCH_WINDOW_SECONDS:
+                    self._searched_at.popleft()
+                if len(self._searched_at) < SEARCHES_PER_WINDOW:
+                    self._searched_at.append(now)
+                    return
+                await self._sleep(SEARCH_WINDOW_SECONDS - (now - self._searched_at[0]))
+
     # Las lecturas no cambian nada en Rappi, así que se pueden repetir.
     async def _read(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         for attempt in range(MAX_READ_RETRIES):
             try:
                 return await self._call(name, arguments)
+            except RappiRateLimited as error:
+                await self._sleep(min(error.retry_after, MAX_RATE_WAIT_SECONDS))
             except RappiUnavailable:
                 if name not in ALLOWED_TOOLS:
                     raise
@@ -348,6 +373,7 @@ class McpRappiGateway:
         }
         if store_id is not None:
             arguments["store_id"] = store_id
+        await self._wait_turn()
         response = _success(
             await self._read("search_stores_products_available", arguments), "search", "no_results"
         )
