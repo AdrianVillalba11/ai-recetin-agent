@@ -1,5 +1,6 @@
 """Flujo completo por la API con Rappi simulado y modelos guionados (spec 07)."""
 
+import asyncio
 import json
 from collections.abc import Sequence
 from pathlib import Path
@@ -168,6 +169,40 @@ def test_avisa_cuando_el_total_supera_el_presupuesto(tmp_path: Path) -> None:
     state = reach_cart(client)
     assert state["recipe"]["budget"] == 1000
     assert any("presupuesto" in w for w in state["warnings"])
+
+
+def test_si_supera_el_presupuesto_hay_que_aceptarlo_para_aprobar(tmp_path: Path) -> None:
+    client, _ = build(tmp_path, recipe=RECIPE | {"budget": 1000})
+    state = reach_cart(client)
+    assert "no alcanza" in state["budget_notice"] and state["over_budget"] > 0
+    body = {"receipt_hash": state["receipts"][0]["hash"]}
+    assert client.post("/api/approve", json=body).status_code == 409
+    accepted = client.post("/api/approve", json=body | {"accept_over_budget": True})
+    assert accepted.json()["state"] == "APPROVED"
+
+
+def test_empezar_de_nuevo_borra_la_compra_y_la_aprobacion(tmp_path: Path) -> None:
+    client, _ = build(tmp_path)
+    old = reach_cart(client)["receipts"][0]["hash"]
+    client.post("/api/approve", json={"receipt_hash": old})
+    state = client.post("/api/reset").json()
+    assert state["state"] == "NEW" and not state["recipe"]
+    assert not state["plans"] and not state["receipts"]
+    assert client.post("/api/pay", json={"receipt_hash": old}).status_code == 409
+
+
+def test_la_busqueda_tiene_un_tiempo_maximo(tmp_path: Path, monkeypatch: Any) -> None:
+    client, gateway = build(tmp_path)
+
+    async def never(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(gateway, "search_market", never)
+    monkeypatch.setattr("app.orchestrator.flow.SEARCH_DEADLINE_SECONDS", 0.05)
+    client.post("/api/recipe", json={"text": "lasaña"})
+    response = client.post("/api/search")
+    assert response.status_code == 409 and "tardó demasiado" in response.json()["error"]
+    assert client.get("/api/state").json()["state"] == "RECIPE_READY"
 
 
 def test_falla_del_modelo_deja_la_sesion_viva(tmp_path: Path) -> None:

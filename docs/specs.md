@@ -27,10 +27,10 @@ No es RAG (no hay corpus) ni un chatbot (actúa sobre un sistema externo).
 
 | Prioridad | Incluye |
 |---|---|
-| **P0** | Receta en texto, lista editable, búsqueda, validación, paquetes, una tienda, carrito, recibo, aprobación, modo demo, trazas, Docker, pruebas |
+| **P0** | Receta en texto, lista editable, búsqueda, validación, paquetes, una o dos tiendas, carrito, recibo, aprobación, modo demo, trazas, Docker, pruebas |
 | **P1** | Receta por foto, presupuesto máximo, cupón, preferencias y alergias |
 | **P2** | Propina, seguimiento del pedido |
-| **Fuera** | Varias tiendas por pedido, pago dividido, programar pedidos, crear direcciones, cambiar país, restaurantes, despliegue en la nube |
+| **Fuera** | Más de dos tiendas, pago dividido, programar pedidos, crear direcciones, cambiar país, restaurantes, despliegue en la nube |
 
 Mercado probado: Colombia, moneda COP.
 
@@ -47,10 +47,10 @@ Mercado probado: Colombia, moneda COP.
 | R7 | Precios, nombres e identificadores salen solo de respuestas de Rappi, nunca del modelo. |
 | R8 | Un producto que no corresponde al ingrediente no entra al carrito. Si no hay uno válido, queda como faltante. |
 | R9 | Todo sustituto se muestra marcado y el usuario puede quitarlo. |
-| R10 | Un carrito es de una sola tienda. |
+| R10 | Un carrito es de una sola tienda; una compra repartida usa dos carritos, y cada uno se aprueba y se paga aparte. |
 | R11 | Nunca se piden datos de tarjeta; solo se entrega el enlace de `get_add_card_link`. |
 | R12 | Con alergias declaradas se advierte que no se pueden garantizar y se pide revisar la etiqueta. |
-| R13 | Si el total supera el presupuesto, se avisa con la diferencia. No se quita nada sin permiso. |
+| R13 | Si el total supera el presupuesto, se avisa con la diferencia. Del carrito no se quita nada sin permiso; al proponer opciones se pueden dejar fuera opcionales, y se dice cuáles. |
 
 ## 5. Criterios de aceptación
 
@@ -92,8 +92,9 @@ Mercado probado: Colombia, moneda COP.
 - La búsqueda trae resultados que no corresponden, aunque indique `match: exact`.
 - `get_restaurant_store_products` es solo para restaurantes.
 
+**Verificado además:** nuestra app completa el login OAuth de Rappi; dos carritos de distinto tipo conviven; el MCP responde 429 ante ráfagas de consultas.
+
 **Sin verificar (riesgos):**
-- Que nuestra propia aplicación pueda completar el login OAuth de Rappi. **Bloqueante: se prueba primero.**
 - El significado de `sale_type` `WW` y `WP` (venta por peso).
 - Qué devuelve `get_active_orders` con un pedido en curso.
-- Los límites de frecuencia del MCP.
+- La respuesta de `place_order`.

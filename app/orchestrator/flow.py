@@ -27,7 +27,7 @@ from app.domain.models import (
 )
 from app.domain.ports import RappiGateway
 from app.matching.matcher import Matcher, MatchReport
-from app.optimizer.optimizer import purchase_options, rank_plans
+from app.optimizer.optimizer import FEE_RESERVE, purchase_options, rank_plans
 from app.recipes.interpreter import RecipeInterpreter
 
 # ── Topes (spec 07) ─────────────────────────────────────────────────────────
@@ -36,6 +36,7 @@ PARALLEL_SEARCHES = 5
 MAX_RECIPES = 10  # por sesión
 MAX_SEARCH_RUNS = 20  # búsquedas completas por sesión: acotan el gasto
 TOP_STORES_TO_COMPLETE = 2
+SEARCH_DEADLINE_SECONDS = 180.0  # una búsqueda completa nunca espera más
 
 
 class State(StrEnum):
@@ -119,6 +120,15 @@ class Flow:
                 self.state = State.RECIPE_READY
             return result
 
+    # ── Empezar de nuevo ────────────────────────────────────────────────────
+    # Borra la compra en pantalla. Los topes de la sesión no se reinician y el
+    # carrito que ya exista en Rappi no se toca.
+    async def reset(self) -> None:
+        async with self._busy():
+            self._drop_cart()
+            self.recipe, self.plans, self.warnings = None, [], []
+            self.state = State.NEW
+
     # ── 2. Lo que ya hay en casa ────────────────────────────────────────────
     async def set_owned(self, owned_ids: Sequence[str]) -> Recipe:
         async with self._busy(State.RECIPE_READY, State.SEARCHED, State.CART_READY, State.APPROVED):
@@ -148,29 +158,39 @@ class Flow:
             wanted = [i for i in recipe.ingredients if not i.owned]
             if not wanted:
                 raise FlowError("No hay ingredientes por comprar.")
-            self._address = await self._gateway.active_address()
-
-            # Primera ronda: una búsqueda por ingrediente.
-            found = await self._search_many({i.id: i.search_query for i in wanted}, wanted)
-            self.progress = "Validando productos"
-            report = await self._matcher.match(wanted, found)
-            stores = _merge(report, {})
-
-            # Segunda ronda: solo lo rechazado, con la búsqueda que propuso el modelo.
-            if report.retry_queries:
-                retried = [i for i in wanted if i.id in report.retry_queries]
-                found = await self._search_many(report.retry_queries, retried)
-                self.progress = "Validando alternativas"
-                stores = _merge(await self._matcher.match(retried, found), stores)
-
-            # Completar las mejores tiendas: buscar dentro de ellas lo que falta.
-            best = rank_plans(wanted, list(stores.values()), TOP_STORES_TO_COMPLETE)
-            for report in await asyncio.gather(*(self._complete(p, wanted) for p in best)):
-                stores = _merge(report, stores)
-
+            self.plans, self.state = [], State.RECIPE_READY
+            try:
+                async with asyncio.timeout(SEARCH_DEADLINE_SECONDS):
+                    stores = await self._collect(wanted)
+            except TimeoutError:
+                raise FlowError(
+                    "La búsqueda tardó demasiado y se detuvo. Espera un minuto e intenta de nuevo."
+                ) from None
             self.plans = purchase_options(recipe.ingredients, list(stores.values()), recipe.budget)
             self.state = State.SEARCHED
             return self.plans
+
+    async def _collect(self, wanted: Sequence[Ingredient]) -> dict[int, StoreMatches]:
+        self._address = await self._gateway.active_address()
+
+        # Primera ronda: una búsqueda por ingrediente.
+        found = await self._search_many({i.id: i.search_query for i in wanted}, wanted)
+        self.progress = "Validando productos"
+        report = await self._matcher.match(wanted, found)
+        stores = _merge(report, {})
+
+        # Segunda ronda: solo lo rechazado, con la búsqueda que propuso el modelo.
+        if report.retry_queries:
+            retried = [i for i in wanted if i.id in report.retry_queries]
+            found = await self._search_many(report.retry_queries, retried)
+            self.progress = "Validando alternativas"
+            stores = _merge(await self._matcher.match(retried, found), stores)
+
+        # Completar las mejores tiendas: buscar dentro de ellas lo que falta.
+        best = rank_plans(wanted, list(stores.values()), TOP_STORES_TO_COMPLETE)
+        for report in await asyncio.gather(*(self._complete(p, wanted) for p in best)):
+            stores = _merge(report, stores)
+        return stores
 
     async def _search_many(
         self,
@@ -213,6 +233,33 @@ class Flow:
             for key, results in found.items()
         }
         return await self._matcher.match(missing, own)
+
+    # ── Presupuesto ─────────────────────────────────────────────────────────
+    @property
+    def budget_notice(self) -> str | None:
+        """Cuando ninguna opción alcanza, dice cuánto costaría la más barata."""
+        budget = self.recipe.budget if self.recipe else None
+        if budget is None or not self.plans or not all(p.over_budget for p in self.plans):
+            return None
+        cost, count = min(
+            (
+                p.estimated_subtotal + FEE_RESERVE * len(p.parts),
+                sum(len(part.matches) for part in p.parts),
+            )
+            for p in self.plans
+        )
+        return (
+            f"Con {_pesos(budget)} no alcanza. La opción más barata de estas trae {count} "
+            f"productos y cuesta cerca de {_pesos(cost)} con envío y servicio estimados."
+        )
+
+    @property
+    def over_budget(self) -> int:
+        """Cuánto se pasan del presupuesto los recibos reales (0 si no se pasan)."""
+        budget = self.recipe.budget if self.recipe else None
+        if budget is None:
+            return 0
+        return max(sum(r.total for r in self.receipts) - budget, 0)
 
     # ── 7. Carritos y recibos ───────────────────────────────────────────────
     async def create_cart(self, plan_id: str, excluded: Sequence[str] = ()) -> list[Receipt]:
@@ -270,7 +317,7 @@ class Flow:
         total = sum(receipt.total for receipt in receipts)
         if recipe.budget is not None and total > recipe.budget:
             over = total - recipe.budget
-            warnings.append(f"El total supera tu presupuesto por $ {over:,}.".replace(",", "."))
+            warnings.append(f"El total supera tu presupuesto por {_pesos(over)}.")
         if len(receipts) > 1:
             warnings.append(
                 "Son pedidos separados: cada tienda se aprueba, se paga y se entrega aparte."
@@ -302,9 +349,14 @@ class Flow:
                     return receipt
         raise ApprovalInvalid("El recibo cambió. Revísalo y apruébalo de nuevo.")
 
-    async def approve(self, receipt_hash: str) -> None:
+    async def approve(self, receipt_hash: str, accept_over_budget: bool = False) -> None:
         async with self._busy(State.CART_READY, State.APPROVED):
             receipt = self._pending(receipt_hash)
+            if self.over_budget and not accept_over_budget:
+                raise ApprovalInvalid(
+                    f"La compra supera tu presupuesto por {_pesos(self.over_budget)}. "
+                    "Confirma que aceptas pagarlo."
+                )
             self._guard.approve(receipt)
             self._approved = receipt.store_id
             self.state = State.APPROVED
@@ -348,6 +400,10 @@ class Flow:
         if self.recipe is None:
             raise FlowError("Primero escribe una receta.")
         return self.recipe
+
+
+def _pesos(value: int) -> str:
+    return f"$ {value:,}".replace(",", ".")
 
 
 # ── Unir rondas de búsqueda ─────────────────────────────────────────────────

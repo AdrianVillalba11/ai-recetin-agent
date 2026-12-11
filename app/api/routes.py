@@ -52,6 +52,10 @@ class HashBody(BaseModel):
     receipt_hash: str = Field(max_length=128)
 
 
+class ApproveBody(HashBody):
+    accept_over_budget: bool = False
+
+
 # ── Rutas ───────────────────────────────────────────────────────────────────
 def build_router(
     flow: Flow, tracer: JsonlTracer, session: RappiSession | None, demo_mode: bool
@@ -77,6 +81,8 @@ def build_router(
                 for receipt in flow.receipts
             ],
             "warnings": flow.warnings,
+            "budget_notice": flow.budget_notice,
+            "over_budget": flow.over_budget,
             "llm_cost_usd": round(tracer.cost_usd, 4),
         }
 
@@ -97,6 +103,11 @@ def build_router(
         question = result.question if isinstance(result, Clarification) else None
         return snapshot() | {"question": question}
 
+    @router.post("/api/reset")
+    async def reset() -> dict[str, Any]:
+        await flow.reset()
+        return snapshot()
+
     @router.put("/api/recipe/ingredients")
     async def ingredients(body: OwnedBody) -> dict[str, Any]:
         await flow.set_owned(body.owned_ids)
@@ -113,8 +124,8 @@ def build_router(
         return snapshot()
 
     @router.post("/api/approve")
-    async def approve(body: HashBody) -> dict[str, Any]:
-        await flow.approve(body.receipt_hash)
+    async def approve(body: ApproveBody) -> dict[str, Any]:
+        await flow.approve(body.receipt_hash, body.accept_over_budget)
         return snapshot()
 
     @router.post("/api/pay")

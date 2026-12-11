@@ -33,10 +33,16 @@
         <textarea id="text" maxlength="4000" rows="3"
           placeholder="Lasaña para 6 por menos de $90.000"></textarea>
         <div class="row">
-          <label class="file">Foto (opcional)
-            <input id="photo" type="file" accept="image/jpeg,image/png">
-          </label>
-          <button id="read">Leer receta</button>
+          <div>
+            <label class="file">Foto (opcional)
+              <input id="photo" type="file" accept="image/jpeg,image/png">
+            </label>
+            <button id="clear-photo" class="secondary" type="button" hidden>Quitar foto</button>
+          </div>
+          <div>
+            <button id="reset" class="secondary" type="button">Empezar de nuevo</button>
+            <button id="read">Leer receta</button>
+          </div>
         </div>
         <p id="question" class="notice" hidden></p>
       </div>
@@ -51,6 +57,7 @@
 
       <div id="stores-card" class="card" hidden>
         <h2>Elige cómo comprar</h2>
+        <p id="budget-notice" class="notice" hidden></p>
         <div id="stores"></div>
         <p class="muted">Al armar el carrito se reemplaza el que tengas en esas tiendas.</p>
         <button id="cart">Armar carrito</button>
@@ -61,6 +68,9 @@
     <aside id="receipt-card" class="card" hidden>
       <h2>Tu recibo</h2>
       <ul id="warnings"></ul>
+      <label id="over-budget" class="notice" hidden>
+        <input id="accept-over" type="checkbox"> <span id="over-text"></span>
+      </label>
       <div id="receipts"></div>
       <p id="grand-total" class="total"></p>
     </aside>

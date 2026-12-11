@@ -11,6 +11,7 @@ const STEPS = { NEW: 1, RECIPE_READY: 2, SEARCHED: 3 };
 let view = null;          // último estado recibido
 let selectedPlan = null;  // forma de comprar elegida
 const excluded = new Set(); // ingredientes que el usuario quitó del carrito
+let acceptedOver = 0;     // exceso de presupuesto que el usuario aceptó
 
 // ── Comunicación ────────────────────────────────────────────────────────────
 // La cabecera X-Requested-With identifica que la petición sale de esta página.
@@ -43,6 +44,7 @@ async function run(action) {
     clearInterval(timer);
     $("progress").hidden = true;
     document.querySelectorAll("button").forEach((b) => (b.disabled = false));
+    lockApproval();
   }
 }
 
@@ -78,8 +80,11 @@ function render(state) {
   document.querySelectorAll("#steps li").forEach((li) =>
     li.classList.toggle("active", Number(li.dataset.step) === step));
   renderIngredients(state);
+  $("budget-notice").textContent = state.budget_notice || "";
+  $("budget-notice").hidden = !state.budget_notice;
   renderStores(state);
   renderReceipt(state);
+  renderOverBudget(state);
   $("cost").textContent = "Costo de IA acumulado: US$ " + state.llm_cost_usd.toFixed(4);
 }
 
@@ -181,6 +186,21 @@ function renderReceipt({ receipts, warnings }) {
     : "";
 }
 
+// Si la compra se pasa del presupuesto, hay que aceptarlo antes de aprobar. El
+// servidor lo exige también; esto solo lo hace visible.
+function renderOverBudget({ over_budget: over, receipts }) {
+  const pending = receipts.some((entry) => !entry.order && !entry.approved);
+  $("over-budget").hidden = !over || !pending;
+  $("over-text").textContent = "Acepto pagar " + money(over) + " por encima de mi presupuesto";
+  $("accept-over").checked = over > 0 && acceptedOver === over;
+  lockApproval();
+}
+
+function lockApproval() {
+  const locked = view && view.over_budget > 0 && acceptedOver !== view.over_budget;
+  document.querySelectorAll("button.approve").forEach((b) => (b.disabled = locked));
+}
+
 function receiptBlock({ receipt, hash, approved, order }) {
   const block = element("section");
   const lines = element("ul");
@@ -207,8 +227,12 @@ function receiptBlock({ receipt, hash, approved, order }) {
   } else {
     const button = element("button",
       approved ? "Pagar " + money(receipt.total) : "Aprobar este total");
+    if (!approved) button.className = "approve";
     button.addEventListener("click", () => run(() =>
-      api(approved ? "/api/pay" : "/api/approve", "POST", { receipt_hash: hash })));
+      api(approved ? "/api/pay" : "/api/approve", "POST", {
+        receipt_hash: hash,
+        accept_over_budget: view.over_budget > 0 && acceptedOver === view.over_budget,
+      })));
     block.append(button);
   }
   return block;
@@ -229,13 +253,39 @@ $("read").addEventListener("click", () => run(async () => {
   return api("/api/recipe", "POST", { text: $("text").value, image });
 }));
 
+// La foto elegida se puede quitar antes de leer la receta.
+const showClearPhoto = () => ($("clear-photo").hidden = $("photo").files.length === 0);
+$("photo").addEventListener("change", showClearPhoto);
+$("clear-photo").addEventListener("click", () => {
+  $("photo").value = "";
+  showClearPhoto();
+});
+
+// Vuelve al principio. Los campos se limpian solo si el servidor lo aceptó.
+$("reset").addEventListener("click", () => run(async () => {
+  const state = await api("/api/reset", "POST");
+  $("text").value = "";
+  $("photo").value = "";
+  showClearPhoto();
+  excluded.clear();
+  selectedPlan = null;
+  acceptedOver = 0;
+  return state;
+}));
+
 function saveOwned() {
   const owned = [...document.querySelectorAll("#ingredients input:checked")].map((b) => b.value);
   run(() => api("/api/recipe/ingredients", "PUT", { owned_ids: owned }));
 }
 
+$("accept-over").addEventListener("change", (event) => {
+  acceptedOver = event.target.checked ? view.over_budget : 0;
+  lockApproval();
+});
+
 $("search").addEventListener("click", () => run(() => api("/api/search", "POST")));
 $("cart").addEventListener("click", () => run(() =>
   api("/api/cart", "POST", { plan_id: selectedPlan, excluded: [...excluded] })));
 
+showClearPhoto(); // el navegador puede conservar la foto al recargar
 run(() => api("/api/state"));

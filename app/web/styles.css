@@ -101,7 +101,11 @@ button, .button {
   cursor: pointer;
 }
 button:hover, .button:hover { background: var(--brand-dark); }
+button.secondary { background: #fff; color: var(--brand-dark); box-shadow: inset 0 0 0 2px var(--line); }
+button.secondary:hover { background: var(--bg); }
 button:disabled { opacity: .45; cursor: wait; }
+button.approve:disabled { cursor: not-allowed; }
+#over-budget { display: block; font-weight: 700; }
 aside button { width: 100%; margin-top: 8px; }
 :focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
 

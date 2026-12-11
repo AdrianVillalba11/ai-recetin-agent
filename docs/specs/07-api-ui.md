@@ -38,3 +38,11 @@ Máximo 40 búsquedas por receta, 5 en paralelo, y 10 recetas por sesión.
 - A3 y A12.
 - Prueba de punta a punta con `FakeRappiGateway` y `ScriptedLLM`.
 - El servidor escucha solo en la máquina local. V1 es de un solo usuario.
+
+## Presupuesto y tiempo máximo
+
+Si ninguna opción alcanza, la pantalla dice cuánto costaría la más barata. Si los recibos se pasan del presupuesto, el servidor exige una confirmación explícita para aprobar. Una búsqueda completa se detiene a los 180 segundos.
+
+## Empezar de nuevo
+
+`POST /api/reset` borra la receta, las opciones, el recibo y la aprobación. No reinicia los topes de la sesión ni vacía el carrito de Rappi. La foto elegida se puede quitar antes de leer la receta.
