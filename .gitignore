@@ -13,6 +13,7 @@ __pycache__/
 .coverage
 htmlcov/
 .mutmut-cache
+mutants/
 
 # Documento del enunciado
 *.pdf

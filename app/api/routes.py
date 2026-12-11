@@ -41,11 +41,14 @@ class RecipeBody(BaseModel):
 
 class OwnedBody(BaseModel):
     owned_ids: list[str] = Field(max_length=20)
+    quantities: dict[str, float] = Field(default={}, max_length=20)
+    servings: int | None = Field(default=None, ge=1, le=100)
 
 
 class CartBody(BaseModel):
     plan_id: str = Field(max_length=60)
     excluded: list[str] = Field(default=[], max_length=20)
+    swaps: dict[str, str] = Field(default={}, max_length=20)
 
 
 class HashBody(BaseModel):
@@ -67,6 +70,12 @@ def build_router(
         return {
             "state": flow.state,
             "progress": flow.progress,
+            "progress_done": flow.progress_done,
+            "progress_total": flow.progress_total,
+            "searching": flow.searching,
+            "search_notice": flow.search_notice,
+            "last_search": flow.last_search,
+            "address": flow.address_label,
             "demo_mode": demo_mode,
             "authenticated": session is None or session.is_authenticated(),
             "recipe": flow.recipe,
@@ -110,17 +119,29 @@ def build_router(
 
     @router.put("/api/recipe/ingredients")
     async def ingredients(body: OwnedBody) -> dict[str, Any]:
-        await flow.set_owned(body.owned_ids)
+        await flow.edit(body.owned_ids, body.quantities, body.servings)
         return snapshot()
 
     @router.post("/api/search")
     async def search() -> dict[str, Any]:
+        before = tracer.cost_usd
         await flow.search()
+        if flow.last_search:
+            flow.last_search["cost_usd"] = round(tracer.cost_usd - before, 4)
         return snapshot()
+
+    @router.post("/api/cancel")
+    async def cancel() -> dict[str, Any]:
+        flow.cancel()
+        return snapshot()
+
+    @router.get("/api/address")
+    async def address() -> dict[str, str]:
+        return {"address": await flow.load_address()}
 
     @router.post("/api/cart")
     async def cart(body: CartBody) -> dict[str, Any]:
-        await flow.create_cart(body.plan_id, body.excluded)
+        await flow.create_cart(body.plan_id, body.excluded, body.swaps)
         return snapshot()
 
     @router.post("/api/approve")

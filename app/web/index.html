@@ -11,7 +11,10 @@
   <header>
     <div class="top">
       <div class="brand">De receta a mercado <small>Prototipo no oficial sobre Rappi</small></div>
-      <span id="demo" class="badge" hidden>MODO DEMO · no se cobra</span>
+      <div class="group">
+        <span id="address" class="pill" hidden></span>
+        <span id="demo" class="badge" hidden>MODO DEMO · no se cobra</span>
+      </div>
     </div>
     <div class="hero">
       <h1>Dinos qué quieres cocinar</h1>
@@ -62,7 +65,10 @@
       <div id="ingredients-card" class="card" hidden>
         <h2 id="recipe-title"></h2>
         <p id="servings" class="muted"></p>
-        <p class="muted">Marca lo que ya tienes en casa.</p>
+        <label class="servings">Porciones
+          <input id="servings-input" type="number" min="1" max="100" inputmode="numeric">
+        </label>
+        <p class="muted">Ajusta las cantidades o marca lo que ya tienes en casa.</p>
         <ul id="ingredients"></ul>
         <button id="search" class="wide">Buscar en el supermercado</button>
       </div>
@@ -70,6 +76,7 @@
       <div id="stores-card" class="card" hidden>
         <h2>Elige cómo comprar</h2>
         <p id="budget-notice" class="notice" hidden></p>
+        <p id="search-notice" class="notice" hidden></p>
         <div id="stores"></div>
         <p class="muted">Al armar el carrito se reemplaza el que tengas en esas tiendas.</p>
         <button id="cart" class="wide">Armar carrito</button>
@@ -89,7 +96,11 @@
   </main>
 
   <!-- Avisos de progreso y de error -->
-  <div id="progress" role="status" hidden></div>
+  <div id="progress" role="status" hidden>
+    <span id="progress-text"></span>
+    <progress id="progress-bar" max="1" hidden></progress>
+    <button id="cancel" class="chip" type="button" hidden>Cancelar</button>
+  </div>
   <div id="error" role="alert" hidden></div>
   <footer id="cost" class="muted"></footer>
 

@@ -11,6 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from app.domain.errors import AppError
 from app.domain.models import (
     Ingredient,
     Match,
@@ -29,6 +30,7 @@ MAX_UNITS_WITHOUT_REVIEW = 10  # por encima, el usuario debe mirar la cantidad
 MAX_UNITS = 30  # nunca se piden más paquetes de un mismo producto
 _MAX_TEXT = 200  # recorta nombres y motivos desmedidos
 _MAX_QUERY = 100
+MAX_ALTERNATIVES = 3  # por producto elegido
 # Varios lotes pequeños en paralelo responden antes que uno grande.
 INGREDIENTS_PER_CALL = 5
 _REVIEW_NOTE = "Revisa la cantidad"
@@ -78,6 +80,7 @@ class Judgement(BaseModel):
 class MatchReport(Model):
     store_matches: tuple[StoreMatches, ...] = ()
     retry_queries: dict[str, str] = {}  # id de ingrediente -> búsqueda alternativa
+    failed: tuple[str, ...] = ()  # ids que no se pudieron validar
 
 
 # Dos productos con igual nombre y presentación son el mismo aunque cambie el id.
@@ -115,12 +118,26 @@ class Matcher:
             wanted[start : start + INGREDIENTS_PER_CALL]
             for start in range(0, len(wanted), INGREDIENTS_PER_CALL)
         ]
-        answers = await asyncio.gather(*(self._judge(batch, candidates) for batch in batches))
+        # Si falla un lote, los demás siguen: solo se pierde lo que él traía.
+        answers = await asyncio.gather(
+            *(self._judge(batch, candidates) for batch in batches), return_exceptions=True
+        )
         accepted: Accepted = {}
         retry_queries: list[RetryQuery] = []
-        for answer, found in answers:
+        failed: list[str] = []
+        errors: list[AppError] = []
+        for batch, outcome in zip(batches, answers, strict=True):
+            if isinstance(outcome, AppError):
+                failed += [ingredient.id for ingredient in batch]
+                errors.append(outcome)
+                continue
+            if isinstance(outcome, BaseException):
+                raise outcome
+            answer, found = outcome
             accepted |= found
             retry_queries += answer.retry_queries
+        if len(errors) == len(batches):
+            raise errors[0]
 
         # ── Elegir en cada tienda ───────────────────────────────────────────
         # A lo sumo un producto por ingrediente: el de mejor posición.
@@ -134,13 +151,26 @@ class Matcher:
                     if owner == store_id and (ingredient.id, signature) in accepted
                 ]
                 if options:
-                    matches.append(min(options, key=lambda option: option[0])[1])
+                    matches.append(self._with_alternatives(options))
             store_matches.append(StoreMatches(store=store, matches=tuple(matches)))
 
         return MatchReport(
             store_matches=tuple(store_matches),
             retry_queries=self._retries(retry_queries, wanted, {i for i, _ in accepted}),
+            failed=tuple(failed),
         )
+
+    # El mejor va elegido; los siguientes quedan como cambio posible.
+    @staticmethod
+    def _with_alternatives(options: list[tuple[tuple[bool, bool, int, str], Match]]) -> Match:
+        ordered = [match for _, match in sorted(options, key=lambda option: option[0])]
+        best = ordered[0]
+        others: dict[str, Match] = {}
+        for match in ordered[1:]:
+            if match.product.product_id != best.product.product_id:
+                others.setdefault(match.product.product_id, match)
+        alternatives = tuple(others.values())[:MAX_ALTERNATIVES]
+        return best.model_copy(update={"alternatives": alternatives})
 
     async def _judge(
         self, batch: Sequence[Ingredient], candidates: Mapping[str, Candidates]

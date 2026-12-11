@@ -5,7 +5,9 @@ interpreta la receta y valida productos.
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Sequence
+import math
+import time
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from enum import StrEnum
 
@@ -17,6 +19,7 @@ from app.domain.models import (
     Clarification,
     ImagePart,
     Ingredient,
+    Match,
     OrderResult,
     PurchasePlan,
     Receipt,
@@ -24,11 +27,12 @@ from app.domain.models import (
     StoreMatches,
     StorePlan,
     StoreResult,
+    Unit,
 )
 from app.domain.ports import RappiGateway
 from app.matching.matcher import Matcher, MatchReport
 from app.optimizer.optimizer import FEE_RESERVE, purchase_options, rank_plans
-from app.recipes.interpreter import RecipeInterpreter
+from app.recipes.interpreter import MAX_QUANTITY, RecipeInterpreter
 
 # ── Topes (spec 07) ─────────────────────────────────────────────────────────
 MAX_SEARCHES = 50  # por búsqueda de receta
@@ -37,6 +41,8 @@ MAX_RECIPES = 10  # por sesión
 MAX_SEARCH_RUNS = 20  # búsquedas completas por sesión: acotan el gasto
 TOP_STORES_TO_COMPLETE = 2
 SEARCH_DEADLINE_SECONDS = 180.0  # una búsqueda completa nunca espera más
+SALVAGE_SECONDS = 40.0  # para validar lo ya encontrado si se cumple el plazo
+CACHE_SECONDS = 600.0  # repetir una búsqueda reciente no vuelve a consultar Rappi
 
 
 class State(StrEnum):
@@ -81,6 +87,19 @@ class Flow:
         self._approved: int | None = None  # tienda del recibo aprobado
         self.warnings: list[str] = []
         self._address: Address | None = None
+
+        # ── Búsqueda en curso y la última terminada ─────────────────────────
+        self._cache: dict[tuple[str, int, int | None], tuple[float, list[StoreResult]]] = {}
+        self._task: asyncio.Task[dict[int, StoreMatches]] | None = None
+        self._cancelled = False
+        self._found: dict[str, list[StoreResult]] = {}  # primera ronda, aún sin validar
+        self._stores: dict[int, StoreMatches] = {}  # lo ya validado
+        self._unchecked: set[str] = set()
+        self._cached = 0
+        self.progress_done = 0
+        self.progress_total = 0
+        self.search_notice = ""
+        self.last_search: dict[str, float] | None = None
 
     # ── Una operación a la vez ──────────────────────────────────────────────
     # Un doble clic no se encola: el segundo recibe un error de inmediato.
@@ -127,20 +146,46 @@ class Flow:
         async with self._busy():
             self._drop_cart()
             self.recipe, self.plans, self.warnings = None, [], []
+            self.search_notice, self.last_search = "", None
             self.state = State.NEW
 
+    # ── Dirección de entrega ────────────────────────────────────────────────
+    @property
+    def address_label(self) -> str:
+        return self._address.label if self._address else ""
+
+    async def load_address(self) -> str:
+        if not self._lock.locked():
+            self._address = await self._gateway.active_address()
+        return self.address_label
+
     # ── 2. Lo que ya hay en casa ────────────────────────────────────────────
-    async def set_owned(self, owned_ids: Sequence[str]) -> Recipe:
+    # Cambiar porciones reescala todo; una cantidad escrita a mano manda sobre eso.
+    async def edit(
+        self,
+        owned_ids: Sequence[str],
+        quantities: Mapping[str, float] | None = None,
+        servings: int | None = None,
+    ) -> Recipe:
         async with self._busy(State.RECIPE_READY, State.SEARCHED, State.CART_READY, State.APPROVED):
             recipe = self._require_recipe()
             self._no_partial_order()
             owned = set(owned_ids)
-            ingredients = tuple(
-                i.model_copy(update={"owned": i.id in owned}) for i in recipe.ingredients
-            )
-            self.recipe = recipe.model_copy(update={"ingredients": ingredients})
+            factor = servings / recipe.servings if servings else 1.0
+            ingredients = []
+            for item in recipe.ingredients:
+                amount = (quantities or {}).get(item.id, item.quantity * factor)
+                amount = math.ceil(amount) if item.unit is Unit.UNIT else round(amount, 1)
+                amount = min(max(amount, 0.1), MAX_QUANTITY[item.unit])
+                ingredients.append(
+                    item.model_copy(update={"quantity": float(amount), "owned": item.id in owned})
+                )
+            changes: dict[str, object] = {"ingredients": tuple(ingredients)}
+            if servings:
+                changes |= {"servings": servings, "servings_assumed": False}
+            self.recipe = recipe.model_copy(update=changes)
             self._drop_cart()
-            self.plans = []
+            self.plans, self.search_notice = [], ""
             self.state = State.RECIPE_READY
             return self.recipe
 
@@ -159,16 +204,74 @@ class Flow:
             if not wanted:
                 raise FlowError("No hay ingredientes por comprar.")
             self.plans, self.state = [], State.RECIPE_READY
-            try:
-                async with asyncio.timeout(SEARCH_DEADLINE_SECONDS):
-                    stores = await self._collect(wanted)
-            except TimeoutError:
-                raise FlowError(
-                    "La búsqueda tardó demasiado y se detuvo. Espera un minuto e intenta de nuevo."
-                ) from None
+            stores = await self._run_search(wanted)
             self.plans = purchase_options(recipe.ingredients, list(stores.values()), recipe.budget)
+            self._note_unchecked(wanted, stores)
             self.state = State.SEARCHED
             return self.plans
+
+    @property
+    def searching(self) -> bool:
+        return self._task is not None and not self._task.done()
+
+    def cancel(self) -> None:
+        """No pasa por `_busy`: justamente interrumpe la operación en curso."""
+        if self._task is not None and not self._task.done():
+            self._cancelled = True
+            self._task.cancel()
+
+    # La búsqueda corre aparte para poder cortarla: por el usuario o por tiempo.
+    async def _run_search(self, wanted: Sequence[Ingredient]) -> dict[int, StoreMatches]:
+        self._found, self._stores, self._unchecked = {}, {}, set()
+        self._cached, self._cancelled, self.search_notice = 0, False, ""
+        self.progress_done, self.progress_total = 0, 0
+        started = time.monotonic()
+        task = asyncio.create_task(self._collect(wanted))
+        self._task = task
+        try:
+            done, _ = await asyncio.wait({task}, timeout=SEARCH_DEADLINE_SECONDS)
+            if self._cancelled:
+                raise FlowError("Cancelaste la búsqueda.")
+            if done:
+                return task.result()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            return await self._salvage(wanted)
+        finally:
+            task.cancel()  # no hace nada si ya terminó
+            self._task = None
+            self.last_search = {
+                "seconds": round(time.monotonic() - started, 1),
+                "searches": self._searches - self._cached,
+                "cached": self._cached,
+            }
+
+    # Al cumplirse el plazo se muestra lo que alcanzó a salir, avisándolo.
+    async def _salvage(self, wanted: Sequence[Ingredient]) -> dict[int, StoreMatches]:
+        stores = self._stores
+        if not stores and self._found:
+            self.progress = "Validando lo que alcanzó a salir"
+            try:
+                async with asyncio.timeout(SALVAGE_SECONDS):
+                    stores = _merge(await self._matcher.match(wanted, self._found), {})
+            except (TimeoutError, AppError):
+                stores = {}
+        if not any(entry.matches for entry in stores.values()):
+            raise FlowError(
+                "La búsqueda tardó demasiado y se detuvo. Espera un minuto e intenta de nuevo."
+            )
+        self.search_notice = "La búsqueda se cortó por tiempo: puede que falten productos."
+        return stores
+
+    def _note_unchecked(
+        self, wanted: Sequence[Ingredient], stores: dict[int, StoreMatches]
+    ) -> None:
+        matched = {m.ingredient_id for entry in stores.values() for m in entry.matches}
+        names = [i.name for i in wanted if i.id in self._unchecked - matched]
+        if names:
+            self.search_notice = (
+                f"No se pudieron revisar: {', '.join(names)}. Busca de nuevo para intentarlo."
+            )
 
     async def _collect(self, wanted: Sequence[Ingredient]) -> dict[int, StoreMatches]:
         self._address = await self._gateway.active_address()
@@ -177,19 +280,22 @@ class Flow:
         found = await self._search_many({i.id: i.search_query for i in wanted}, wanted)
         self.progress = "Validando productos"
         report = await self._matcher.match(wanted, found)
-        stores = _merge(report, {})
+        self._unchecked |= set(report.failed)
+        stores = self._stores = _merge(report, {})
 
         # Segunda ronda: solo lo rechazado, con la búsqueda que propuso el modelo.
         if report.retry_queries:
             retried = [i for i in wanted if i.id in report.retry_queries]
             found = await self._search_many(report.retry_queries, retried)
             self.progress = "Validando alternativas"
-            stores = _merge(await self._matcher.match(retried, found), stores)
+            second = await self._matcher.match(retried, found)
+            self._unchecked |= set(second.failed)
+            stores = self._stores = _merge(second, stores)
 
         # Completar las mejores tiendas: buscar dentro de ellas lo que falta.
         best = rank_plans(wanted, list(stores.values()), TOP_STORES_TO_COMPLETE)
         for report in await asyncio.gather(*(self._complete(p, wanted) for p in best)):
-            stores = _merge(report, stores)
+            stores = self._stores = _merge(report, stores)
         return stores
 
     async def _search_many(
@@ -205,13 +311,24 @@ class Flow:
         # El tope se aplica antes de llamar: lo que no cabe queda como faltante.
         ids = [i.id for i in ingredients if i.id in queries][: MAX_SEARCHES - self._searches]
         self._searches += len(ids)
+        self.progress_total += len(ids)
 
         async def one(ingredient_id: str) -> tuple[str, list[StoreResult]]:
             async with limit:
                 self.progress = f"Buscando {names[ingredient_id]}"
-                result = await self._gateway.search_market(
-                    queries[ingredient_id], address, store_id
-                )
+                key = (queries[ingredient_id], address.id, store_id)
+                saved = self._cache.get(key)
+                if saved and time.monotonic() - saved[0] < CACHE_SECONDS:
+                    self._cached += 1
+                    result = saved[1]
+                else:
+                    result = await self._gateway.search_market(
+                        queries[ingredient_id], address, store_id
+                    )
+                    self._cache[key] = (time.monotonic(), result)
+                self.progress_done += 1
+                if store_id is None:
+                    self._found[ingredient_id] = result
                 return ingredient_id, result
 
         return dict(await asyncio.gather(*(one(i) for i in ids)))
@@ -262,7 +379,12 @@ class Flow:
         return max(sum(r.total for r in self.receipts) - budget, 0)
 
     # ── 7. Carritos y recibos ───────────────────────────────────────────────
-    async def create_cart(self, plan_id: str, excluded: Sequence[str] = ()) -> list[Receipt]:
+    async def create_cart(
+        self,
+        plan_id: str,
+        excluded: Sequence[str] = (),
+        swaps: Mapping[str, str] | None = None,
+    ) -> list[Receipt]:
         async with self._busy(State.SEARCHED, State.CART_READY, State.APPROVED):
             recipe = self._require_recipe()
             self._no_partial_order()
@@ -278,8 +400,9 @@ class Flow:
                 units: dict[str, int] = {}
                 for match in part.matches:
                     if match.ingredient_id not in set(excluded):
-                        product_id = match.product.product_id
-                        units[product_id] = units.get(product_id, 0) + match.units
+                        chosen = _swapped(match, (swaps or {}).get(match.ingredient_id))
+                        product_id = chosen.product.product_id
+                        units[product_id] = units.get(product_id, 0) + chosen.units
                 if units:
                     carts.append((part.store, units))
             if not carts:
@@ -309,6 +432,9 @@ class Flow:
         self, recipe: Recipe, receipts: list[Receipt], requested: list[set[str]]
     ) -> list[str]:
         warnings = []
+        sold_out = [line.name for r in receipts for line in r.lines if not line.in_stock]
+        if sold_out:
+            warnings.append(f"Agotado en Rappi: {', '.join(sold_out)}. Cámbialo o quítalo.")
         if any(
             wanted - {line.product_id for line in receipt.lines}
             for receipt, wanted in zip(receipts, requested, strict=True)
@@ -400,6 +526,16 @@ class Flow:
         if self.recipe is None:
             raise FlowError("Primero escribe una receta.")
         return self.recipe
+
+
+# Solo se puede cambiar por un producto que ya pasó la validación.
+def _swapped(match: Match, product_id: str | None) -> Match:
+    if product_id is None or product_id == match.product.product_id:
+        return match
+    for option in match.alternatives:
+        if option.product.product_id == product_id:
+            return option
+    raise FlowError("Ese producto no está entre las opciones.")
 
 
 def _pesos(value: int) -> str:

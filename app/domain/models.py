@@ -94,6 +94,8 @@ class Match(Model):
     kind: MatchKind
     reason: str = ""
     needs_review: bool = False  # cantidad dudosa: el usuario debe mirarla
+    # Otros productos ya validados de la misma tienda, para que el usuario cambie.
+    alternatives: tuple["Match", ...] = ()
 
 
 class StoreMatches(Model):

@@ -30,7 +30,7 @@ _EXPIRED = "La aprobación venció. Revisa el recibo y apruébalo de nuevo."
 _CHANGED = "El recibo cambió después de aprobarlo. No se pagó: revisa el recibo nuevo."
 _EMPTY = "El carrito está vacío: no se puede aprobar ni pagar."
 _ZERO = "El total del recibo es cero: no se puede aprobar ni pagar."
-_OUT_OF_STOCK = "Hay un producto agotado en el carrito. Quítalo o cámbialo antes de pagar."
+_OUT_OF_STOCK = "Agotado en Rappi: {names}. Quítalo o cámbialo antes de pagar."
 _CART_FAILED = "No se pudo volver a consultar el carrito. No se hizo ningún pedido."
 _ORDERS_FAILED = "No se pudo comprobar si hay pedidos activos. No se hizo ningún pedido."
 _ACTIVE_ORDER = "Ya hay un pedido activo de esta tienda. No se hizo un pedido nuevo."
@@ -190,8 +190,9 @@ class CheckoutGuard:
             raise ApprovalInvalid(_EMPTY)
         if receipt.total <= 0:
             raise ApprovalInvalid(_ZERO)
-        if not all(line.in_stock for line in receipt.lines):
-            raise ApprovalInvalid(_OUT_OF_STOCK)
+        sold_out = [line.name for line in receipt.lines if not line.in_stock]
+        if sold_out:
+            raise ApprovalInvalid(_OUT_OF_STOCK.format(names=", ".join(sold_out)))
 
     # Un solo uso y con vencimiento: en el instante exacto del límite ya venció.
     def _check_usable(self, approval: Approval) -> None:

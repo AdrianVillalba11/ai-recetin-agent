@@ -29,6 +29,8 @@ SECURITY_HEADERS = {
     "base-uri 'none'; form-action 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
+    # La pantalla y los datos de la sesión nunca se sirven desde la caché.
+    "Cache-Control": "no-store",
 }
 
 
@@ -100,6 +102,7 @@ def create_app(
     async def health() -> dict[str, str | bool]:
         return {"status": "ok", "demo_mode": settings.demo_mode}
 
+    app.state.flow = flow  # las pruebas lo usan para ejercitar la cancelación
     app.include_router(build_router(flow, tracer, session, settings.demo_mode))
     register_errors(app)
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

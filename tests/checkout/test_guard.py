@@ -365,7 +365,7 @@ async def test_si_el_carrito_cambia_no_paga(
 async def test_si_un_producto_se_agota_no_paga(guard: CheckoutGuard, gateway: StubGateway) -> None:
     approved = approve(guard, gateway)
     gateway.cart = receipt(lines=(line("p1"), line("p2", in_stock=False)))
-    with pytest.raises(ApprovalInvalid, match="agotado"):
+    with pytest.raises(ApprovalInvalid, match="Agotado en Rappi: "):
         await guard.pay(approved)
     assert gateway.place_calls == []
 

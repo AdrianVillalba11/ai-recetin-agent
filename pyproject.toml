@@ -44,6 +44,14 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-q --import-mode=importlib"
 
+# ── Mutation testing ────────────────────────────────────────────────────────
+# Altera a propósito el control de pago y el validador: si ninguna prueba falla,
+# esa defensa no está probada. Solo corre en Linux.
+[tool.mutmut]
+source_paths = ["app/"]
+only_mutate = ["app/checkout/*", "app/matching/*"]
+pytest_add_cli_args_test_selection = ["tests/checkout/", "tests/matching/", "tests/api/"]
+
 # ── Estilo y tipos ──────────────────────────────────────────────────────────
 [tool.ruff]
 line-length = 100
