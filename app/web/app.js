@@ -77,8 +77,10 @@ function render(state) {
   $("question").textContent = state.question || "";
   $("question").hidden = !state.question;
   const step = STEPS[state.state] || 4;
-  document.querySelectorAll("#steps li").forEach((li) =>
-    li.classList.toggle("active", Number(li.dataset.step) === step));
+  document.querySelectorAll("#steps li").forEach((li) => {
+    li.classList.toggle("active", Number(li.dataset.step) === step);
+    li.classList.toggle("done", Number(li.dataset.step) < step);
+  });
   renderIngredients(state);
   $("budget-notice").textContent = state.budget_notice || "";
   $("budget-notice").hidden = !state.budget_notice;
@@ -130,15 +132,18 @@ function renderStores({ plans, recipe }) {
     card.addEventListener("click", pick);
     card.addEventListener("keydown", (event) => event.key === "Enter" && pick());
     const count = plan.parts.reduce((total, part) => total + part.matches.length, 0);
-    card.append(element("strong", plan.parts.map((part) => part.store.name).join(" + ")),
-      element("div", count + " productos · estimado " + money(plan.estimated_subtotal) +
-        " sin envío ni servicio" +
+    const head = element("div", undefined, "store-head");
+    head.append(element("strong", plan.parts.map((part) => part.store.name).join(" + ")),
+      element("span", money(plan.estimated_subtotal), "price"));
+    card.append(head,
+      element("div", count + " productos · estimado sin envío ni servicio" +
         (plan.parts.length > 1 ? " · " + plan.parts.length + " pedidos" : "") +
         (plan.parts.every((part) => part.store.delivery_now)
           ? "" : " · no todo llega de inmediato"), "muted"));
     if (recipe.budget) {
       card.append(element("span",
-        plan.over_budget ? "supera tu presupuesto" : "dentro del presupuesto", "tag"));
+        plan.over_budget ? "supera tu presupuesto" : "dentro del presupuesto",
+        plan.over_budget ? "tag" : "tag ok"));
     }
     if (plan.missing.length) {
       card.append(element("div", "No se encontró: " + listNames(plan.missing), "missing"));
@@ -227,7 +232,7 @@ function receiptBlock({ receipt, hash, approved, order }) {
   } else {
     const button = element("button",
       approved ? "Pagar " + money(receipt.total) : "Aprobar este total");
-    if (!approved) button.className = "approve";
+    button.className = approved ? "wide" : "wide approve";
     button.addEventListener("click", () => run(() =>
       api(approved ? "/api/pay" : "/api/approve", "POST", {
         receipt_hash: hash,
@@ -254,12 +259,20 @@ $("read").addEventListener("click", () => run(async () => {
 }));
 
 // La foto elegida se puede quitar antes de leer la receta.
-const showClearPhoto = () => ($("clear-photo").hidden = $("photo").files.length === 0);
+const showClearPhoto = () => {
+  const file = $("photo").files[0];
+  $("clear-photo").hidden = !file;
+  $("photo-name").textContent = file ? file.name.slice(0, 28) : "Adjuntar foto";
+};
 $("photo").addEventListener("change", showClearPhoto);
 $("clear-photo").addEventListener("click", () => {
   $("photo").value = "";
   showClearPhoto();
 });
+
+// Los ejemplos solo rellenan el cuadro: el usuario decide cuándo leerlo.
+document.querySelectorAll("[data-example]").forEach((chip) =>
+  chip.addEventListener("click", () => ($("text").value = chip.dataset.example)));
 
 // Vuelve al principio. Los campos se limpian solo si el servidor lo aceptó.
 $("reset").addEventListener("click", () => run(async () => {

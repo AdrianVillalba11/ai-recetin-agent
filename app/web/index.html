@@ -7,10 +7,16 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <!-- Encabezado: identifica el prototipo y el modo de pago -->
+  <!-- Portada: identifica el prototipo y el modo de pago -->
   <header>
-    <div class="brand">De receta a mercado <small>Prototipo no oficial sobre Rappi</small></div>
-    <span id="demo" class="badge" hidden>MODO DEMO · no se cobra</span>
+    <div class="top">
+      <div class="brand">De receta a mercado <small>Prototipo no oficial sobre Rappi</small></div>
+      <span id="demo" class="badge" hidden>MODO DEMO · no se cobra</span>
+    </div>
+    <div class="hero">
+      <h1>Dinos qué quieres cocinar</h1>
+      <p>Armamos tu mercado con productos reales y tú apruebas el total antes de pagar.</p>
+    </div>
   </header>
 
   <!-- Pasos del flujo -->
@@ -29,17 +35,23 @@
       </div>
 
       <div class="card">
-        <h2>¿Qué quieres cocinar?</h2>
+        <h2><label for="text">¿Qué se te antoja hoy?</label></h2>
         <textarea id="text" maxlength="4000" rows="3"
           placeholder="Lasaña para 6 por menos de $90.000"></textarea>
+        <div class="chips" aria-label="Ejemplos">
+          <button type="button" class="chip" data-example="Lasaña para 6 por menos de $150.000">🍝 Lasaña para 6</button>
+          <button type="button" class="chip" data-example="Ajiaco santafereño para 4">🍲 Ajiaco para 4</button>
+          <button type="button" class="chip" data-example="Tacos de pollo para 5 por menos de $80.000">🌮 Tacos para 5</button>
+          <button type="button" class="chip" data-example="Torta de chocolate para 8">🍰 Torta de chocolate</button>
+        </div>
         <div class="row">
-          <div>
-            <label class="file">Foto (opcional)
+          <div class="group">
+            <label class="file">📷 <span id="photo-name">Adjuntar foto</span>
               <input id="photo" type="file" accept="image/jpeg,image/png">
             </label>
             <button id="clear-photo" class="secondary" type="button" hidden>Quitar foto</button>
           </div>
-          <div>
+          <div class="group">
             <button id="reset" class="secondary" type="button">Empezar de nuevo</button>
             <button id="read">Leer receta</button>
           </div>
@@ -52,7 +64,7 @@
         <p id="servings" class="muted"></p>
         <p class="muted">Marca lo que ya tienes en casa.</p>
         <ul id="ingredients"></ul>
-        <button id="search">Buscar en el supermercado</button>
+        <button id="search" class="wide">Buscar en el supermercado</button>
       </div>
 
       <div id="stores-card" class="card" hidden>
@@ -60,7 +72,7 @@
         <p id="budget-notice" class="notice" hidden></p>
         <div id="stores"></div>
         <p class="muted">Al armar el carrito se reemplaza el que tengas en esas tiendas.</p>
-        <button id="cart">Armar carrito</button>
+        <button id="cart" class="wide">Armar carrito</button>
       </div>
     </section>
 
