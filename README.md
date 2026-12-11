@@ -114,7 +114,7 @@ docker run --rm -v "${PWD}:/src" -w /src -e UV_PROJECT_ENVIRONMENT=/tmp/venv ghc
 La pantalla se prueba aparte, en un navegador:
 
 ```powershell
-docker run --rm -v "${PWD}:/src" -w /src -e UV_PROJECT_ENVIRONMENT=/tmp/venv ghcr.io/astral-sh/uv:python3.13-bookworm-slim sh -c "uv sync --frozen && uv run --with playwright==1.55.0 playwright install --with-deps chromium && uv run --with playwright==1.55.0 pytest tests/ui"
+docker run --rm -v "${PWD}:/src" -w /src -e UV_PROJECT_ENVIRONMENT=/tmp/venv ghcr.io/astral-sh/uv:python3.13-bookworm-slim sh -c "apt-get update && apt-get install -y libatomic1 && uv sync --frozen && uv run --with playwright==1.66.0 playwright install --with-deps chromium && uv run --with playwright==1.66.0 pytest tests/ui"
 ```
 
 ### Mutation testing

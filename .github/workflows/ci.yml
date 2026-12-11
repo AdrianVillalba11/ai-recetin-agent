@@ -27,8 +27,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen
-      - run: uv run --with playwright==1.55.0 playwright install --with-deps chromium
-      - run: uv run --with playwright==1.55.0 pytest tests/ui
+      - run: uv run --with playwright==1.66.0 playwright install --with-deps chromium
+      - run: uv run --with playwright==1.66.0 pytest tests/ui
 
   # ── La imagen se puede construir ──────────────────────────────────────────
   image:
