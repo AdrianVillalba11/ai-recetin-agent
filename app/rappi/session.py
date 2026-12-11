@@ -217,7 +217,7 @@ class RappiSession:
             self._storage,
             server_url=self._server_url,
             client_metadata=OAuthClientMetadata(
-                client_name="receta-a-mercado",
+                client_name="ai-recetin-agent",
                 redirect_uris=[AnyUrl(self._redirect_uri)],
                 grant_types=["authorization_code", "refresh_token"],
                 response_types=["code"],

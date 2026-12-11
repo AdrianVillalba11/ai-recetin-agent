@@ -1,4 +1,4 @@
-# Spec maestra: De receta a mercado
+# Spec maestra: ai-recetin-agent
 
 Fuente de verdad del proyecto. Si el código y esta spec no coinciden, se corrige uno de los dos de forma explícita.
 

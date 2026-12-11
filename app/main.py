@@ -73,7 +73,7 @@ def create_app(
         if session:
             await session.aclose()
 
-    app = FastAPI(title="De receta a mercado", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="ai-recetin-agent", lifespan=lifespan, docs_url=None, redoc_url=None)
 
     # ── Protecciones para un servicio local ─────────────────────────────────
     # Solo se atiende a "localhost" (evita DNS rebinding) y las peticiones que

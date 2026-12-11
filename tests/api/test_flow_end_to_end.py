@@ -221,7 +221,7 @@ def test_rechaza_peticiones_de_otro_sitio(tmp_path: Path) -> None:
 def test_sirve_la_pantalla_y_las_trazas_no_llevan_datos(tmp_path: Path) -> None:
     client, _ = build(tmp_path)
     page = client.get("/")
-    assert "De receta a mercado" in page.text
+    assert "ai-recetin-agent" in page.text
     assert "default-src 'self'" in page.headers["content-security-policy"]
     tracer = JsonlTracer(tmp_path / "t.jsonl")
     tracer.record("rappi", "x", 1.0, True, address="Calle falsa", count=1)

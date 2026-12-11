@@ -118,7 +118,7 @@ async def main() -> int:
     auth = OAuthClientProvider(
         server_url=SERVER_URL,
         client_metadata=OAuthClientMetadata(
-            client_name="receta-a-mercado",
+            client_name="ai-recetin-agent",
             redirect_uris=[REDIRECT_URI],
             grant_types=["authorization_code", "refresh_token"],
             response_types=["code"],

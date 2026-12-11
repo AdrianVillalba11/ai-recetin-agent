@@ -1,1 +1,1 @@
-"""De receta a mercado: aplicación principal."""
+"""ai-recetin-agent: aplicación principal."""

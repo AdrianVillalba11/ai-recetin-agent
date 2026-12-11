@@ -1,6 +1,6 @@
 # ── Proyecto ────────────────────────────────────────────────────────────────
 [project]
-name = "receta-a-mercado"
+name = "ai-recetin-agent"
 version = "0.1.0"
 description = "Convierte una receta en un carrito de supermercado en Rappi"
 readme = "README.md"

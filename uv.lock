@@ -1297,7 +1297,7 @@ wheels = [
 ]
 
 [[package]]
-name = "receta-a-mercado"
+name = "ai-recetin-agent"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

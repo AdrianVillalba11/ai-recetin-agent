@@ -36,4 +36,4 @@ jobs:
     needs: quality
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t receta-a-mercado .
+      - run: docker build -t ai-recetin-agent .
